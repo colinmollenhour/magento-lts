@@ -114,7 +114,7 @@ final class InstanceTest extends OpenMageTest
         $subject = $this->createSubject(self::DECLARED_TYPE);
         $subject->setWidgetParameters([
             'anchor_text' => 'Say "hi" & <b>bye</b>',
-            'title&x'     => 'value',
+            'title'       => 'value',
             'template'    => 'ignored.phtml',
         ]);
 
@@ -134,7 +134,7 @@ final class InstanceTest extends OpenMageTest
             $actions[(string) $action->name] = (string) $action->value;
         }
 
-        self::assertSame(['anchor_text' => 'Say "hi" & <b>bye</b>', 'title&x' => 'value'], $actions);
+        self::assertSame(['anchor_text' => 'Say "hi" & <b>bye</b>', 'title' => 'value'], $actions);
     }
 
     /**
@@ -165,7 +165,7 @@ final class InstanceTest extends OpenMageTest
     public function testGeneratedLayoutUpdateXmlIsRecognised(): void
     {
         $subject = $this->createSubject(self::DECLARED_TYPE);
-        $subject->setWidgetParameters(['anchor_text' => 'Say "hi" & <b>bye</b>', 'title&x' => 'value', 'page_id' => ['1', '2']]);
+        $subject->setWidgetParameters(['anchor_text' => 'Say "hi" & <b>bye</b>', 'title' => 'value', 'page_id' => ['1', '2']]);
 
         self::assertTrue($subject->isGeneratedLayoutUpdateXml($subject->generateLayoutUpdateXml('content')));
     }
@@ -366,6 +366,185 @@ final class InstanceTest extends OpenMageTest
 
     /**
      * @return array<string, mixed>
+     */
+    /**
+     * The declared parameters are the children of the type's <parameters> in widget.xml.
+     *
+     * @group Model
+     */
+    public function testGetDeclaredParameterNames(): void
+    {
+        self::assertSame(['page_id', 'anchor_text', 'title', 'template'], $this->createSubject(self::DECLARED_TYPE)->getDeclaredParameterNames());
+        self::assertSame(['page_size', 'template'], $this->createSubject('reports/product_widget_viewed')->getDeclaredParameterNames());
+        self::assertSame([], $this->createSubject('core/text_list')->getDeclaredParameterNames());
+    }
+
+    /**
+     * @param array<string, mixed> $parameters
+     * @param array<string, mixed> $expected
+     * @dataProvider provideUndeclaredParameterData
+     * @group Model
+     */
+    public function testFilterWidgetParameters(string $type, array $parameters, array $expected): void
+    {
+        self::assertSame($expected, $this->createSubject($type)->filterWidgetParameters($parameters));
+    }
+
+    /**
+     * Only declared parameters reach the block through setData(), whatever the instance holds.
+     *
+     * @param array<string, mixed> $parameters
+     * @param array<string, mixed> $expected
+     * @dataProvider provideUndeclaredParameterData
+     * @group Model
+     */
+    public function testGenerateLayoutUpdateXmlSetsOnlyDeclaredParameters(string $type, array $parameters, array $expected): void
+    {
+        $subject = $this->createSubject($type);
+        $subject->setWidgetParameters($parameters);
+
+        $xml = $subject->generateLayoutUpdateXml('content');
+        if (!$subject->isTypeDeclared()) {
+            self::assertSame('', $xml);
+            return;
+        }
+
+        unset($expected['template']);
+        $expected = array_map(static fn($value) => is_array($value) ? implode(',', $value) : $value, $expected);
+        self::assertSame($expected, $this->getSetDataActions($xml));
+    }
+
+    /**
+     * Saving drops undeclared parameters, whether they were just posted or stored by an older release, and logs their names once.
+     *
+     * @dataProvider provideStoredParametersData
+     * @group Model
+     */
+    public function testBeforeSaveDropsUndeclaredParameters(bool $serialized): void
+    {
+        $messages = [];
+        $logger = $this->createMock(Mage_Core_Model_Logger::class);
+        $logger->method('log')->willReturnCallback(static function (string $message) use (&$messages): void {
+            $messages[] = $message;
+        });
+        Mage::unregister(self::LOGGER_KEY);
+        Mage::register(self::LOGGER_KEY, $logger);
+
+        $parameters = ['page_size' => '5', 'customer_id' => '42', 'template' => 'reports/widget/viewed/content/viewed_list.phtml'];
+        $subject = $this->createSubject('reports/product_widget_viewed');
+        $subject->setId(7);
+        $subject->setData('widget_parameters', $serialized ? serialize($parameters) : $parameters);
+        $this->beforeSave($subject);
+
+        self::assertSame(
+            serialize(['page_size' => '5', 'template' => 'reports/widget/viewed/content/viewed_list.phtml']),
+            $subject->getData('widget_parameters'),
+        );
+        self::assertSame(
+            ['Dropped parameters ["customer_id"] of widget instance #7: its type "reports/product_widget_viewed" does not declare them in widget.xml.'],
+            $messages,
+        );
+    }
+
+    /**
+     * @return Generator<string, array{bool}>
+     */
+    public static function provideStoredParametersData(): Generator
+    {
+        yield 'posted as an array' => [false];
+        yield 'stored serialized' => [true];
+    }
+
+    /**
+     * Saving an instance with only declared parameters logs nothing and keeps them all.
+     *
+     * @group Model
+     */
+    public function testBeforeSaveKeepsDeclaredParameters(): void
+    {
+        $logger = $this->createMock(Mage_Core_Model_Logger::class);
+        $logger->expects(self::never())->method('log');
+        Mage::unregister(self::LOGGER_KEY);
+        Mage::register(self::LOGGER_KEY, $logger);
+
+        $parameters = ['page_id' => '2', 'anchor_text' => 'About', 'title' => 'About us', 'template' => 'cms/widget/link/link_block.phtml'];
+        $subject = $this->createSubject(self::DECLARED_TYPE);
+        $subject->setWidgetParameters($parameters);
+        $this->beforeSave($subject);
+
+        self::assertSame(serialize($parameters), $subject->getData('widget_parameters'));
+    }
+
+    /**
+     * A stored layout update is rebuilt without undeclared parameters; everything else in it is kept.
+     *
+     * @group Model
+     */
+    public function testRemoveUndeclaredParametersFromLayoutUpdateXml(): void
+    {
+        $type = 'reports/product_widget_viewed';
+        $subject = $this->createSubject($type);
+        $stored = '<reference name="right"><block type="' . $type . '" name="0123456789abcdef" template="reports/widget/viewed/column/viewed_default_list.phtml">'
+            . '<action method="setData"><name>customer_id</name><value>42</value></action>'
+            . '<action method="setData"><name>page_size</name><value>5 &amp; more</value></action>'
+            . '<action method="setData"><name>cache_key</name><value>x</value></action>'
+            . '</block></reference>';
+
+        $result = $subject->removeUndeclaredParametersFromLayoutUpdateXml($stored);
+
+        self::assertNotNull($result);
+        self::assertSame(['customer_id', 'cache_key'], $result['removed']);
+        self::assertSame(
+            '<reference name="right"><block type="' . $type . '" name="0123456789abcdef" template="reports/widget/viewed/column/viewed_default_list.phtml">'
+            . '<action method="setData"><name>page_size</name><value>5 &amp; more</value></action>'
+            . '</block></reference>',
+            $result['xml'],
+        );
+        self::assertTrue($subject->isGeneratedLayoutUpdateXml($result['xml']));
+        self::assertNull($subject->removeUndeclaredParametersFromLayoutUpdateXml($result['xml']), 'A rebuilt layout update needs no further change');
+    }
+
+    /**
+     * Layout updates that hold no undeclared parameter, or that are not the generated shape for the instance's type, are left alone.
+     *
+     * @group Model
+     */
+    public function testRemoveUndeclaredParametersFromLayoutUpdateXmlLeavesOtherXml(): void
+    {
+        $subject = $this->createSubject(self::DECLARED_TYPE);
+        $clean = '<reference name="content"><block type="' . self::DECLARED_TYPE . '" name="abc">'
+            . '<action method="setData"><name>page_id</name><value>2</value></action></block></reference>';
+        $otherType = '<reference name="content"><block type="cms/widget_block" name="abc">'
+            . '<action method="setData"><name>text</name><value>x</value></action></block></reference>';
+
+        self::assertNull($subject->removeUndeclaredParametersFromLayoutUpdateXml($clean));
+        self::assertNull($subject->removeUndeclaredParametersFromLayoutUpdateXml($otherType));
+        self::assertNull($subject->removeUndeclaredParametersFromLayoutUpdateXml(''));
+        self::assertNull($subject->removeUndeclaredParametersFromLayoutUpdateXml('<remove name="content"/>'));
+        self::assertNull($this->createSubject('core/text_list')->removeUndeclaredParametersFromLayoutUpdateXml(
+            '<reference name="content"><block type="core/text_list" name="abc"><action method="setData"><name>x</name><value>y</value></action></block></reference>',
+        ));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getSetDataActions(string $xml): array
+    {
+        $element = simplexml_load_string('<root>' . $xml . '</root>');
+        self::assertNotFalse($element, $xml);
+
+        $actions = [];
+        foreach ($element->xpath('//action') ?? [] as $action) {
+            self::assertSame('setData', (string) $action['method']);
+            $actions[(string) $action->name] = (string) $action->value;
+        }
+
+        return $actions;
+    }
+
+    /**
+     * @return array<string, array<string, mixed>|string>
      */
     private function createSpecificProductsPageGroup(mixed $entities): array
     {

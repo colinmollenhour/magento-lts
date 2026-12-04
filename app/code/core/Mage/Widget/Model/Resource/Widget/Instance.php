@@ -14,6 +14,8 @@
  * @phpstan-type LayoutLink array{store_id: int, area: string, package: string, theme: string}
  * @phpstan-type LayoutUpdate array{layout_update_id: int, handle: string, sort_order: int, xml: string, links: list<LayoutLink>}
  * @phpstan-type LayoutUpdateRemoval array{layout_update_id: int, handle: string, sort_order: int, xml: string, links: list<LayoutLink>, instance_id: int, type: string, reason: string}
+ * @phpstan-type InstanceParameterUpdate array{instance_id: int, type: string, removed: list<string>, widget_parameters: string, new_parameters: string}
+ * @phpstan-type LayoutUpdateRebuild array{layout_update_id: int, instance_id: int, type: string, removed: list<string>, xml: string, new_xml: string}
  */
 class Mage_Widget_Model_Resource_Widget_Instance extends Mage_Core_Model_Resource_Db_Abstract
 {
@@ -442,6 +444,232 @@ class Mage_Widget_Model_Resource_Widget_Instance extends Mage_Core_Model_Resourc
         } while ($fetched === $batchSize);
 
         return $reported;
+    }
+
+    /**
+     * Remove the parameters their widget type does not declare from stored widget instances
+     *
+     * Saving an instance drops such parameters (see Mage_Widget_Model_Widget_Instance::filterWidgetParameters()),
+     * but instances saved before that may hold them. Instances whose type is not declared, and
+     * parameters that cannot be read, are left as they are. Instances are read in batches, in id
+     * order; each batch's changes are passed to $beforeUpdate before they are written. Running
+     * this again changes nothing more.
+     *
+     * @param  null|(callable(list<InstanceParameterUpdate>): void) $beforeUpdate receives each batch of changes before it is written
+     * @param  int                                                  $batchSize    number of widget instances read per query
+     * @return int                                                  number of widget instances changed
+     * @throws Throwable
+     */
+    public function removeUndeclaredInstanceParameters(?callable $beforeUpdate = null, int $batchSize = 200): int
+    {
+        $adapter   = $this->_getWriteAdapter();
+        $batchSize = max(1, $batchSize);
+        $updated   = 0;
+        $lastId    = 0;
+        $checkers  = [];
+
+        do {
+            $rows = $adapter->fetchAll(
+                $adapter->select()
+                    ->from($this->getMainTable(), ['instance_id', 'instance_type', 'package_theme', 'widget_parameters'])
+                    ->where('instance_id > ?', $lastId)
+                    ->order('instance_id ' . Varien_Db_Select::SQL_ASC)
+                    ->limit($batchSize),
+            ) ?? [];
+            $fetched = count($rows);
+            if ($fetched === 0) {
+                break;
+            }
+
+            $updates = [];
+            foreach ($rows as $row) {
+                $instanceId = (int) $row['instance_id'];
+                $lastId = max($lastId, $instanceId);
+
+                $stored = (string) $row['widget_parameters'];
+                if ($stored === '') {
+                    continue;
+                }
+
+                $checker = $this->_getParameterChecker($checkers, (string) $row['instance_type'], (string) $row['package_theme']);
+                if (!$checker->isTypeDeclared()) {
+                    continue;
+                }
+
+                try {
+                    $parameters = Mage::helper('core/unserializeArray')->unserialize($stored);
+                } catch (Exception) {
+                    continue;
+                }
+
+                $declared = $checker->filterWidgetParameters($parameters);
+                $removed = array_diff_key($parameters, $declared);
+                if ($removed === []) {
+                    continue;
+                }
+
+                $updates[$instanceId] = [
+                    'instance_id'       => $instanceId,
+                    'type'              => (string) $row['instance_type'],
+                    'removed'           => array_map(strval(...), array_keys($removed)),
+                    'widget_parameters' => $stored,
+                    'new_parameters'    => serialize($declared),
+                ];
+            }
+
+            if ($updates === []) {
+                continue;
+            }
+
+            if ($beforeUpdate !== null) {
+                $beforeUpdate(array_values($updates));
+            }
+
+            $adapter->beginTransaction();
+            try {
+                foreach ($updates as $instanceId => $update) {
+                    $adapter->update(
+                        $this->getMainTable(),
+                        ['widget_parameters' => $update['new_parameters']],
+                        ['instance_id = ?' => $instanceId],
+                    );
+                }
+
+                $adapter->commit();
+            } catch (Throwable $throwable) {
+                $adapter->rollBack();
+                throw $throwable;
+            }
+
+            $updated += count($updates);
+        } while ($fetched === $batchSize);
+
+        return $updated;
+    }
+
+    /**
+     * Rebuild stored widget layout updates without the parameters their widget type does not declare
+     *
+     * Only layout updates with the shape the widget generator produces for their instance's
+     * declared type are rebuilt (see Mage_Widget_Model_Widget_Instance::removeUndeclaredParametersFromLayoutUpdateXml());
+     * their block reference, block name, template and declared parameters are kept, and so are
+     * their ids, handles, sort orders and store links. Layout updates are read in batches, in id
+     * order; each batch's changes are passed to $beforeUpdate before they are written. Running
+     * this again changes nothing more.
+     *
+     * @param  null|(callable(list<LayoutUpdateRebuild>): void) $beforeUpdate receives each batch of changes before it is written
+     * @param  int                                              $batchSize    number of layout updates read per query
+     * @return int                                              number of layout updates rebuilt
+     * @throws Throwable
+     */
+    public function rebuildLayoutUpdatesWithUndeclaredParameters(?callable $beforeUpdate = null, int $batchSize = 200): int
+    {
+        $adapter   = $this->_getWriteAdapter();
+        $batchSize = max(1, $batchSize);
+        $rebuilt   = 0;
+        $lastId    = 0;
+        $checkers  = [];
+
+        do {
+            // Layout updates that belong to a widget instance, through its page groups
+            $ids = array_map(intval(...), $adapter->fetchCol(
+                $adapter->select()
+                    ->distinct()
+                    ->from(['page_layout' => $this->getTable('widget/widget_instance_page_layout')], ['layout_update_id'])
+                    ->join(['page' => $this->getTable('widget/widget_instance_page')], 'page.page_id = page_layout.page_id', [])
+                    ->join(['instance' => $this->getMainTable()], 'instance.instance_id = page.instance_id', [])
+                    ->where('page_layout.layout_update_id > ?', $lastId)
+                    ->order('page_layout.layout_update_id ' . Varien_Db_Select::SQL_ASC)
+                    ->limit($batchSize),
+            ));
+            $fetched = count($ids);
+            if ($fetched === 0) {
+                break;
+            }
+
+            $lastId = max($ids);
+
+            $rows = $adapter->fetchAll(
+                $adapter->select()
+                    ->from(['layout_update' => $this->getTable('core/layout_update')], ['layout_update_id', 'xml'])
+                    ->join(['page_layout' => $this->getTable('widget/widget_instance_page_layout')], 'page_layout.layout_update_id = layout_update.layout_update_id', [])
+                    ->join(['page' => $this->getTable('widget/widget_instance_page')], 'page.page_id = page_layout.page_id', [])
+                    ->join(['instance' => $this->getMainTable()], 'instance.instance_id = page.instance_id', ['instance_id', 'instance_type', 'package_theme'])
+                    ->where('layout_update.layout_update_id IN (?)', $ids)
+                    ->order(['layout_update.layout_update_id ' . Varien_Db_Select::SQL_ASC, 'instance.instance_id ' . Varien_Db_Select::SQL_ASC]),
+            ) ?? [];
+
+            $updates = [];
+            foreach ($rows as $row) {
+                $layoutUpdateId = (int) $row['layout_update_id'];
+                if (isset($updates[$layoutUpdateId])) {
+                    continue;
+                }
+
+                $checker = $this->_getParameterChecker($checkers, (string) $row['instance_type'], (string) $row['package_theme']);
+                $result = $checker->removeUndeclaredParametersFromLayoutUpdateXml((string) $row['xml']);
+                if ($result === null) {
+                    continue;
+                }
+
+                $updates[$layoutUpdateId] = [
+                    'layout_update_id' => $layoutUpdateId,
+                    'instance_id'      => (int) $row['instance_id'],
+                    'type'             => (string) $row['instance_type'],
+                    'removed'          => $result['removed'],
+                    'xml'              => (string) $row['xml'],
+                    'new_xml'          => $result['xml'],
+                ];
+            }
+
+            if ($updates === []) {
+                continue;
+            }
+
+            if ($beforeUpdate !== null) {
+                $beforeUpdate(array_values($updates));
+            }
+
+            $adapter->beginTransaction();
+            try {
+                foreach ($updates as $layoutUpdateId => $update) {
+                    $adapter->update(
+                        $this->getTable('core/layout_update'),
+                        ['xml' => $update['new_xml']],
+                        ['layout_update_id = ?' => $layoutUpdateId],
+                    );
+                }
+
+                $adapter->commit();
+            } catch (Throwable $throwable) {
+                $adapter->rollBack();
+                throw $throwable;
+            }
+
+            $rebuilt += count($updates);
+        } while ($fetched === $batchSize);
+
+        return $rebuilt;
+    }
+
+    /**
+     * A widget instance model that answers which parameters a widget type declares for a theme
+     *
+     * The answer depends on the type and on the theme's etc/widget.xml, so one model is kept per pair.
+     *
+     * @param array<string, Mage_Widget_Model_Widget_Instance> $checkers models already created, by type and theme
+     */
+    protected function _getParameterChecker(array &$checkers, string $type, string $packageTheme): Mage_Widget_Model_Widget_Instance
+    {
+        $key = $type . "\n" . $packageTheme;
+        if (!isset($checkers[$key])) {
+            /** @var Mage_Widget_Model_Widget_Instance $checker */
+            $checker = Mage::getModel('widget/widget_instance');
+            $checker->setType($type)->setPackageTheme($packageTheme);
+            $checkers[$key] = $checker;
+        }
+
+        return $checkers[$key];
     }
 
     /**
