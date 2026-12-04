@@ -15,6 +15,13 @@
 class Mage_Eav_Model_Attribute_Data_File extends Mage_Eav_Model_Attribute_Data_Abstract
 {
     /**
+     * Types a browser renders as an active document in the store origin, the list that custom option uploads
+     * refuse. They are refused for uploads to an attribute that has no "file_extensions" validate rule. An
+     * attribute that lists one of them explicitly still accepts it.
+     */
+    public const ACTIVE_CONTENT_EXTENSIONS = Mage_Catalog_Model_Product_Option_Type_File::ACTIVE_CONTENT_EXTENSIONS;
+
+    /**
      * Validator for check not protected extensions
      *
      * @var Mage_Core_Model_File_Validator_NotProtectedExtension
@@ -95,6 +102,10 @@ class Mage_Eav_Model_Attribute_Data_File extends Mage_Eav_Model_Attribute_Data_A
                     Mage::helper('eav')->__('"%s" is not a valid file extension.', $label),
                 ];
             }
+        } elseif ($this->_hasActiveContentExtension($value['name'])) {
+            return [
+                Mage::helper('eav')->__('"%s" is not a valid file extension.', $label),
+            ];
         }
 
         /**
@@ -122,6 +133,22 @@ class Mage_Eav_Model_Attribute_Data_File extends Mage_Eav_Model_Attribute_Data_A
         }
 
         return [];
+    }
+
+    /**
+     * Whether any extension of a file name is an active-content type
+     *
+     * Every dot-separated part after the first is checked, ignoring case: a web server that maps each extension
+     * of "photo.svg.x" to a type may serve it as SVG.
+     *
+     * @param string $fileName
+     */
+    protected function _hasActiveContentExtension($fileName): bool
+    {
+        $parts = explode('.', strtolower(basename((string) $fileName)));
+        array_shift($parts);
+
+        return array_intersect($parts, self::ACTIVE_CONTENT_EXTENSIONS) !== [];
     }
 
     /**

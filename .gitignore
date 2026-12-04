@@ -54,6 +54,7 @@
 /media/custom_options/*
 !/media/custom_options/.htaccess
 !/media/customer/.htaccess
+!/media/customer_address/.htaccess
 !/media/dhl/logo.jpg
 !/media/downloadable/.htaccess
 
