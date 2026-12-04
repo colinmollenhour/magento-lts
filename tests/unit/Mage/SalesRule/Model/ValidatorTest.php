@@ -12,13 +12,16 @@ declare(strict_types=1);
 namespace OpenMage\Tests\Unit\Mage\SalesRule\Model;
 
 use Generator;
+use Mage;
 use Mage_Core_Model_Store;
 use Mage_Sales_Model_Quote;
 use Mage_Sales_Model_Quote_Address;
+use Mage_Sales_Model_Quote_Payment;
 use Mage_SalesRule_Model_Rule;
 use Mage_SalesRule_Model_Validator as Subject;
 use OpenMage\Tests\Unit\OpenMageTest;
 use OpenMage\Tests\Unit\Traits\DataProvider\Mage\SalesRule\Model\ValidatorTrait;
+use ReflectionMethod;
 use ReflectionProperty;
 
 final class ValidatorTest extends OpenMageTest
@@ -83,6 +86,111 @@ final class ValidatorTest extends OpenMageTest
         }
 
         self::assertSame($expected, $actual);
+    }
+
+    /**
+     * A rule valid in one totals collection is validated again in the next collection of the same request,
+     * so that it follows a change of the quote in between (here the payment method). Within one collection
+     * the result stays cached and shared by the collectors.
+     *
+     * @group Model
+     */
+    public function testRulesAreValidatedAgainOnEachCollectionOfTheAddress(): void
+    {
+        $registryKey = '_singleton/salesrule/validator';
+        $previous = Mage::registry($registryKey);
+        Mage::unregister($registryKey);
+        $subject = new Subject();
+        Mage::register($registryKey, $subject);
+
+        try {
+            $rule = $this->paymentMethodRule('checkmo');
+            $otherRule = $this->paymentMethodRule('checkmo');
+            // rules loaded for two website, customer group and coupon combinations
+            (new ReflectionProperty($subject, '_rules'))->setValue($subject, ['1_1_' => [$rule], '1_2_' => [$otherRule]]);
+
+            $payment = new Mage_Sales_Model_Quote_Payment();
+            $payment->setMethod('checkmo');
+            $quote = $this->createPartialMock(Mage_Sales_Model_Quote::class, ['getPayment']);
+            $quote->method('getPayment')->willReturn($payment);
+            $quote->setIdFieldName('entity_id');
+
+            $address = new Mage_Sales_Model_Quote_Address();
+            $address->setIdFieldName('address_id')->setId(7)->setQuote($quote);
+            // another address of a multishipping quote
+            $otherAddress = new Mage_Sales_Model_Quote_Address();
+            $otherAddress->setIdFieldName('address_id')->setId(8)->setQuote($quote);
+
+            $canProcessRule = new ReflectionMethod($subject, '_canProcessRule');
+
+            Mage::dispatchEvent('sales_quote_address_collect_totals_before', ['quote_address' => $address]);
+            self::assertTrue($canProcessRule->invoke($subject, $rule, $address));
+            self::assertTrue($canProcessRule->invoke($subject, $otherRule, $address));
+            self::assertTrue($canProcessRule->invoke($subject, $rule, $otherAddress));
+
+            $payment->setMethod('banktransfer');
+
+            // same collection: the cached result is reused
+            self::assertTrue($canProcessRule->invoke($subject, $rule, $address));
+
+            Mage::dispatchEvent('sales_quote_address_collect_totals_before', ['quote_address' => $address]);
+            self::assertFalse($rule->hasIsValidForAddress($address));
+            self::assertFalse($otherRule->hasIsValidForAddress($address));
+            self::assertTrue($rule->hasIsValidForAddress($otherAddress));
+            self::assertFalse($canProcessRule->invoke($subject, $rule, $address));
+            self::assertFalse($canProcessRule->invoke($subject, $otherRule, $address));
+        } finally {
+            Mage::unregister($registryKey);
+            if ($previous !== null) {
+                Mage::register($registryKey, $previous);
+            }
+        }
+    }
+
+    /**
+     * The applied rules of an address come from its latest collection only
+     *
+     * @group Model
+     */
+    public function testResetClearsTheAppliedRulesOfTheAddressOnEveryCollection(): void
+    {
+        $subject = new Subject();
+        $quote = new Mage_Sales_Model_Quote();
+        $address = new Mage_Sales_Model_Quote_Address();
+        $address->setQuote($quote);
+
+        $subject->reset($address);
+        $address->setAppliedRuleIds('5');
+        $quote->setAppliedRuleIds('5');
+
+        $subject->reset($address);
+
+        self::assertSame('', $address->getAppliedRuleIds());
+        // the quote gathers the rules of all its addresses, it is cleared when its own collection starts
+        self::assertSame('5', $quote->getAppliedRuleIds());
+    }
+
+    private function paymentMethodRule(string $method): Mage_SalesRule_Model_Rule
+    {
+        $rule = $this->createPartialMock(Mage_SalesRule_Model_Rule::class, ['afterLoad']);
+        $rule->method('afterLoad')->willReturnSelf();
+        $rule->setIdFieldName('rule_id')
+            ->setId(self::RULE_ID)
+            ->setCouponType(Mage_SalesRule_Model_Rule::COUPON_TYPE_NO_COUPON)
+            ->setUsesPerCustomer(0);
+        $rule->getConditions()->loadArray([
+            'type' => 'salesrule/rule_condition_combine',
+            'aggregator' => 'all',
+            'value' => '1',
+            'conditions' => [[
+                'type' => 'salesrule/rule_condition_address',
+                'attribute' => 'payment_method',
+                'operator' => '==',
+                'value' => $method,
+            ]],
+        ]);
+
+        return $rule;
     }
 
     /**

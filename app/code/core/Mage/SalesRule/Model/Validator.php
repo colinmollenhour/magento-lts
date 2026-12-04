@@ -114,6 +114,29 @@ class Mage_SalesRule_Model_Validator extends Mage_Core_Model_Abstract
     }
 
     /**
+     * Forget whether the loaded rules are valid for an address
+     *
+     * The result of _canProcessRule() is cached on the rules, which the validator keeps for the whole
+     * request. A totals collection must validate the rules against the quote as it is now (payment
+     * method, items, addresses), not as it was in an earlier collection of the same request, so the
+     * cache is cleared when a collection of the address starts and only shared by the collectors of
+     * that one collection.
+     *
+     * @return $this
+     */
+    public function resetAddressValidation(Mage_Sales_Model_Quote_Address $address)
+    {
+        foreach ((array) $this->_rules as $rules) {
+            foreach ($rules as $rule) {
+                /** @var Mage_SalesRule_Model_Rule $rule */
+                $rule->unsIsValidForAddress($address);
+            }
+        }
+
+        return $this;
+    }
+
+    /**
      * Get rules collection for current object state
      *
      * @return Mage_SalesRule_Model_Resource_Rule_Collection
@@ -274,13 +297,18 @@ class Mage_SalesRule_Model_Validator extends Mage_Core_Model_Abstract
     /**
      * Reset quote and address applied rules
      *
+     * The address rules are collected again on every collection of the address. The quote rules
+     * gather the rules of all its addresses, so they are reset when a collection of the quote
+     * starts (see Mage_SalesRule_Model_Observer::resetQuoteAppliedRules()), and here only on the
+     * first run for an address collected on its own.
+     *
      * @return $this
      * @throws Mage_Core_Exception
      */
     public function reset(Mage_Sales_Model_Quote_Address $address)
     {
+        $address->setAppliedRuleIds('');
         if ($this->_isFirstTimeResetRun) {
-            $address->setAppliedRuleIds('');
             $address->getQuote()->setAppliedRuleIds('');
             $this->_isFirstTimeResetRun = false;
         }
