@@ -391,23 +391,21 @@ class Mage_Core_Model_Layout extends Varien_Simplexml_Config
                  * e.g. info.title means that Magento needs to translate value of <title> node
                  * that is a child of <info> node
                  */
-                // @var $argumentHierarhy array - path to translatable item in $args array
-                $argumentHierarchy = explode('.', $translatableArgumentName);
+                // Only a string that the whole path leads to is translated. A path that reaches a string
+                // before its last segment, a path with a segment that does not exist and a path that ends
+                // at an array translate nothing. The custom layout update validator checks the translation
+                // of every value inside the action, see Mage_Core_Model_Layout_Validator::_getValueCandidates().
                 $argumentStack = &$args;
                 $canTranslate = true;
-                while (is_array($argumentStack) && $argumentStack !== []) {
-                    $argumentName = array_shift($argumentHierarchy);
-                    if (isset($argumentStack[$argumentName])) {
-                        /*
-                         * Move to the next element in arguments hieracrhy
-                         * in order to find target translatable argument
-                         */
-                        $argumentStack = &$argumentStack[$argumentName];
-                    } else {
+                foreach (explode('.', $translatableArgumentName) as $argumentName) {
+                    if (!is_array($argumentStack) || !isset($argumentStack[$argumentName])) {
                         // Target argument cannot be found
                         $canTranslate = false;
                         break;
                     }
+
+                    // Move to the next element in arguments hierarchy in order to find target translatable argument
+                    $argumentStack = &$argumentStack[$argumentName];
                 }
 
                 if ($canTranslate && is_string($argumentStack)) {
