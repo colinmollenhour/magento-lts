@@ -377,21 +377,34 @@ class Mage_Core_Model_Session_Abstract extends Mage_Core_Model_Session_Abstract_
     /**
      * Specify session identifier
      *
+     * Without an id, take the one in the URL (SID) of a request that comes from a store page. Once the session
+     * has started, start() keeps it only if it carries an existing session over to another store domain.
+     *
      * @inheritDoc
      * @SuppressWarnings("PHPMD.Superglobals")
      */
     #[Override]
     public function setSessionId($id = null)
     {
+        $fromUrl = false;
         if (is_null($id) && $this->useSid()) {
             $queryParam = $this->getSessionIdQueryParam();
-            if (isset($_GET[$queryParam]) && Mage::getSingleton('core/url')->isOwnOriginUrl()) {
+            if (isset($_GET[$queryParam]) && is_string($_GET[$queryParam])
+                && Mage::getSingleton('core/url')->isOwnOriginUrl()
+            ) {
                 $id = $_GET[$queryParam];
+                $fromUrl = true;
             }
         }
 
         $this->addHost(true);
-        return parent::setSessionId($id);
+        parent::setSessionId($id);
+
+        if ($fromUrl && $this->getSessionId() === $id) {
+            $this->_sessionIdFromUrl = $id;
+        }
+
+        return $this;
     }
 
     /**

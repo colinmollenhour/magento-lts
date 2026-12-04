@@ -38,6 +38,11 @@ class Mage_Core_Model_Session_Abstract_Varien extends Varien_Object
 
     public const SECURE_COOKIE_CHECK_KEY               = '_secure_cookie_check';
 
+    /**
+     * Session key of the hosts the session has been open on
+     */
+    public const SESSION_HOSTS_KEY                     = '_session_hosts';
+
     public const REGISTRY_CONCURRENCY_ERROR            = 'concurrent_connections_exceeded';
 
     /** @var bool Flag true if session validator data has already been evaluated */
@@ -51,13 +56,19 @@ class Mage_Core_Model_Session_Abstract_Varien extends Varien_Object
     protected $_sessionHosts = [];
 
     /**
+     * Session id the request carried in its URL, checked once the session has started
+     *
+     * @var null|string
+     */
+    protected $_sessionIdFromUrl = null;
+
+    /**
      * Configure and start session
      *
      * @param  string                          $sessionName
      * @return $this
      * @throws Mage_Core_Model_Store_Exception
      * @SuppressWarnings("PHPMD.Superglobals")
-     * @SuppressWarnings("PHPMD.ExitExpression")
      */
     public function start($sessionName = null)
     {
@@ -175,19 +186,10 @@ class Mage_Core_Model_Session_Abstract_Varien extends Varien_Object
             session_cache_limiter((string) $sessionCacheLimiter);
         }
 
-        // Start session, abort and render error page if it fails
-        try {
-            if (session_start() === false) {
-                throw new Exception('Unable to start session.');
-            }
-        } catch (Throwable $throwable) {
-            session_abort();
-            if (Mage::registry(self::REGISTRY_CONCURRENCY_ERROR)) {
-                require_once Mage::getBaseDir() . DS . 'errors' . DS . '503.php';
-                die();
-            }
+        $this->_startPhpSession();
 
-            Mage::printException($throwable);
+        if ($this->_sessionIdFromUrl !== null) {
+            $this->_verifySessionIdFromUrl();
         }
 
         Mage::dispatchEvent('session_before_renew_cookie', ['cookie' => $cookie]);
@@ -233,6 +235,8 @@ class Mage_Core_Model_Session_Abstract_Varien extends Varien_Object
             }
         }
 
+        $this->_rememberSessionHost();
+
         /**
          * Renew cookie expiration time if session id did not change
          */
@@ -243,6 +247,119 @@ class Mage_Core_Model_Session_Abstract_Varien extends Varien_Object
         Varien_Profiler::stop(__METHOD__ . '/start');
 
         return $this;
+    }
+
+    /**
+     * Start the PHP session, abort and render error page if it fails
+     *
+     * @SuppressWarnings("PHPMD.ExitExpression")
+     */
+    protected function _startPhpSession(): void
+    {
+        try {
+            if (session_start() === false) {
+                throw new Exception('Unable to start session.');
+            }
+        } catch (Throwable $throwable) {
+            session_abort();
+            if (Mage::registry(self::REGISTRY_CONCURRENCY_ERROR)) {
+                require_once Mage::getBaseDir() . DS . 'errors' . DS . '503.php';
+                die();
+            }
+
+            Mage::printException($throwable);
+        }
+    }
+
+    /**
+     * Keep a session id taken from the URL only if it carries an existing session over to another host
+     *
+     * Otherwise the id is ignored: the session restarts with the browser's own session cookie, or as a new
+     * session. This stops a link from making a browser use a session id that somebody else chose or knows.
+     *
+     * @SuppressWarnings("PHPMD.Superglobals")
+     */
+    protected function _verifySessionIdFromUrl(): void
+    {
+        $urlSessionId = $this->_sessionIdFromUrl;
+        $this->_sessionIdFromUrl = null;
+
+        $cookieSessionId = $this->getCookie()->get($this->getSessionName());
+        if ($urlSessionId === $cookieSessionId) {
+            // The browser already holds this session
+            return;
+        }
+
+        $request = Mage::app()->getFrontController()->getRequest();
+        $referer = $request->getServer('HTTP_REFERER');
+        $refererHost = is_string($referer) ? parse_url($referer, PHP_URL_HOST) : null;
+        $currentHost = $request->getHttpHost();
+        $sessionHosts = $_SESSION[self::SESSION_HOSTS_KEY] ?? [];
+        if (session_id() === $urlSessionId
+            && is_array($sessionHosts)
+            && $this->canAdoptSessionIdFromUrl(
+                $sessionHosts,
+                is_string($refererHost) ? $refererHost : '',
+                is_string($currentHost) ? $currentHost : '',
+            )
+        ) {
+            return;
+        }
+
+        session_abort();
+        if (is_string($cookieSessionId) && preg_match('#^[0-9a-zA-Z,-]+$#', $cookieSessionId) === 1) {
+            $sessionId = $cookieSessionId;
+        } else {
+            $sessionId = session_create_id();
+            if (!is_string($sessionId) || $sessionId === '') {
+                $sessionId = bin2hex(random_bytes(16));
+            }
+        }
+
+        session_id($sessionId);
+        $this->_startPhpSession();
+    }
+
+    /**
+     * Whether a session id from the URL may carry that session over to the current host
+     *
+     * The request must come from a page on a host the session is open on, and the session must not be open on
+     * the current host yet: that is a link from one store domain to another. An id the server never issued
+     * has no hosts, and a session already open on the current host already has its cookie there.
+     *
+     * @param array<string, bool> $sessionHosts hosts the session has been open on
+     * @param string              $refererHost  host of the page the request came from, '' if unknown
+     * @param string              $currentHost  host of the current request
+     */
+    public function canAdoptSessionIdFromUrl(array $sessionHosts, string $refererHost, string $currentHost): bool
+    {
+        $refererHost = strtolower($refererHost);
+        $currentHost = strtolower($currentHost);
+
+        return $refererHost !== ''
+            && $currentHost !== ''
+            && isset($sessionHosts[$refererHost])
+            && !isset($sessionHosts[$currentHost]);
+    }
+
+    /**
+     * Record that the session is open on the current host
+     *
+     * @SuppressWarnings("PHPMD.Superglobals")
+     */
+    protected function _rememberSessionHost(): void
+    {
+        $host = Mage::app()->getFrontController()->getRequest()->getHttpHost();
+        if (!is_string($host) || $host === '') {
+            return;
+        }
+
+        $host = strtolower($host);
+        if (!isset($_SESSION[self::SESSION_HOSTS_KEY]) || !is_array($_SESSION[self::SESSION_HOSTS_KEY])) {
+            $_SESSION[self::SESSION_HOSTS_KEY] = [];
+        }
+
+        $_SESSION[self::SESSION_HOSTS_KEY][$host] ??= true;
     }
 
     /**
