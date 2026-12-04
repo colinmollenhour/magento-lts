@@ -1286,9 +1286,9 @@ abstract class Mage_Core_Block_Abstract extends Varien_Object
     /**
      * Escape quotes in java scripts
      *
-     * @param  mixed           $data
-     * @param  string          $quote
-     * @return string|string[]
+     * @param  mixed                                $data
+     * @param  string                               $quote
+     * @return ($data is array ? string[] : string)
      */
     public function jsQuoteEscape($data, $quote = "'")
     {
