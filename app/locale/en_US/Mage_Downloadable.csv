@@ -83,6 +83,7 @@
 "Start Download","Start Download"
 "Status","Status"
 "Subtotal","Subtotal"
+"The download URL host must be an IP address or an ASCII host name. Enter internationalized domain names in their punycode (xn--) form.","The download URL host must be an IP address or an ASCII host name. Enter internationalized domain names in their punycode (xn--) form."
 "The downloadable link with ID ""%s"" belongs to another product.","The downloadable link with ID ""%s"" belongs to another product."
 "The downloadable sample with ID ""%s"" belongs to another product.","The downloadable sample with ID ""%s"" belongs to another product."
 "The file does not exist.","The file does not exist."
