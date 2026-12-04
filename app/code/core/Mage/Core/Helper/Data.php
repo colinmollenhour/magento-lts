@@ -448,25 +448,64 @@ class Mage_Core_Helper_Data extends Mage_Core_Helper_Abstract
     }
 
     /**
+     * Whether the client may use the developer features (Developer Client Restrictions › Allowed IPs)
+     *
+     * With an empty list every client is allowed. Otherwise only the client address, as returned by
+     * Mage_Core_Helper_Http::getRemoteAddr(), is compared with the list. The Host header is chosen by the
+     * client and is never compared. Addresses are compared in binary form, so different spellings of the
+     * same IPv6 address, and an IPv4 address written as an IPv4-mapped IPv6 address, match. A client
+     * whose address is missing or is not an IP address is refused.
+     *
      * @param  ConfigStoreId $storeId
      * @return bool
      */
     public function isDevAllowed($storeId = null)
     {
-        $allow = true;
+        $allowedIps = preg_split(
+            '#\s*,\s*#',
+            trim((string) Mage::getStoreConfig(self::XML_PATH_DEV_ALLOW_IPS, $storeId)),
+            -1,
+            PREG_SPLIT_NO_EMPTY,
+        );
+        if (!is_array($allowedIps) || $allowedIps === []) {
+            return true;
+        }
 
-        $allowedIps = Mage::getStoreConfig(self::XML_PATH_DEV_ALLOW_IPS, $storeId);
-        $remoteAddr = Mage::helper('core/http')->getRemoteAddr();
-        if (!empty($allowedIps) && !empty($remoteAddr)) {
-            $allowedIps = preg_split('#\s*,\s*#', $allowedIps, -1, PREG_SPLIT_NO_EMPTY);
-            if (!in_array($remoteAddr, $allowedIps, true)
-                && !in_array(Mage::helper('core/http')->getHttpHost(), $allowedIps, true)
-            ) {
-                $allow = false;
+        $remoteAddr = $this->_normalizeIpAddress((string) Mage::helper('core/http')->getRemoteAddr());
+        if ($remoteAddr === null) {
+            return false;
+        }
+
+        foreach ($allowedIps as $allowedIp) {
+            if ($this->_normalizeIpAddress($allowedIp) === $remoteAddr) {
+                return true;
             }
         }
 
-        return $allow;
+        return false;
+    }
+
+    /**
+     * Binary form of an IP address, with an IPv4-mapped IPv6 address reduced to its IPv4 address,
+     * or null when $ipAddress is not an IP address
+     */
+    protected function _normalizeIpAddress(string $ipAddress): ?string
+    {
+        $ipAddress = trim($ipAddress);
+        if ($ipAddress === '' || filter_var($ipAddress, FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
+
+        $binary = inet_pton($ipAddress);
+        if ($binary === false) {
+            return null;
+        }
+
+        if (strlen($binary) === 16 && str_starts_with($binary, str_repeat("\0", 10) . "\xff\xff")) {
+            return substr($binary, 12);
+        }
+
+        return $binary;
     }
 
     /**
