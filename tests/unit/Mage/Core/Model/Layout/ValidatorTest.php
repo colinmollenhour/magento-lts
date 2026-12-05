@@ -409,7 +409,7 @@ final class ValidatorTest extends OpenMageTest
     }
 
     /**
-     * Arguments listed in "translate" are checked as the layout generator passes them, after translation
+     * Values inside an action with "translate" are also checked as translated, as the layout generator may pass them
      *
      * @group Model
      */
@@ -449,9 +449,28 @@ final class ValidatorTest extends OpenMageTest
             self::assertFalse(Mage::getModel('core/layout_validator')->isValid(
                 sprintf($template, 'addData', 'd.x', '<d><x>innocent</x></d>'),
             ));
-            // without "translate" the argument is passed as written
-            self::assertTrue(Mage::getModel('core/layout_validator')->isValid(
+            // every value inside an action with "translate" is checked as translated, whatever the paths say:
+            // a path that goes on below the argument, a path that does not match and an attribute value
+            self::assertFalse(Mage::getModel('core/layout_validator')->isValid(
+                sprintf($template, 'addTab', 'title block.x', sprintf($tab, 'innocent')),
+            ));
+            self::assertFalse(Mage::getModel('core/layout_validator')->isValid(
                 sprintf($template, 'addTab', 'title', sprintf($tab, 'innocent')),
+            ));
+            self::assertFalse(Mage::getModel('core/layout_validator')->isValid(
+                sprintf($template, 'setData', 'v.x.y', '<k>area</k><v>switch</v>'),
+            ));
+            self::assertFalse(Mage::getModel('core/layout_validator')->isValid(
+                sprintf($template, 'addData', 'd.x.@.a', '<d><x a="innocent">y</x></d>'),
+            ));
+            self::assertFalse(Mage::getModel('core/layout_validator')->isValid(
+                sprintf($template, 'setData', 'v.0', '<k>area</k><v>content</v><v>switch</v>'),
+            ));
+            // without "translate" the arguments are passed as written
+            $untranslated = '<reference name="content"><block type="catalog/product_view_tabs" name="t">'
+                . '<action method="addTab">%s</action></block></reference>';
+            self::assertTrue(Mage::getModel('core/layout_validator')->isValid(
+                sprintf($untranslated, sprintf($tab, 'innocent')),
             ));
             self::assertTrue(Mage::getModel('core/layout_validator')->isValid(
                 sprintf($template, 'addTab', 'title missing.path', sprintf($tab, 'catalog/product_view_attributes')),

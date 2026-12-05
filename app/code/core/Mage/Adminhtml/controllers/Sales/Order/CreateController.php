@@ -243,8 +243,9 @@ class Mage_Adminhtml_Sales_Order_CreateController extends Mage_Adminhtml_Control
             $this->_getOrderCreateModel()->moveQuoteItem($moveItemId, $moveTo);
         }
 
-        if ($paymentData = $this->getRequest()->getPost('payment')) {
-            $this->_getOrderCreateModel()->getQuote()->getPayment()->addData($paymentData);
+        $paymentData = $this->getRequest()->getPost('payment');
+        if (is_array($paymentData) && $paymentData !== []) {
+            $this->_getOrderCreateModel()->assignPaymentData($paymentData);
         }
 
         $eventData = [
@@ -257,8 +258,9 @@ class Mage_Adminhtml_Sales_Order_CreateController extends Mage_Adminhtml_Control
         $this->_getOrderCreateModel()
             ->saveQuote();
 
-        if ($paymentData = $this->getRequest()->getPost('payment')) {
-            $this->_getOrderCreateModel()->getQuote()->getPayment()->addData($paymentData);
+        // Saving the payment clears the card data it encrypts, which the card validation block still needs
+        if (is_array($paymentData) && $paymentData !== []) {
+            $this->_getOrderCreateModel()->assignPaymentData($paymentData);
         }
 
         /**
@@ -363,8 +365,8 @@ class Mage_Adminhtml_Sales_Order_CreateController extends Mage_Adminhtml_Control
 
     protected function _reloadQuote()
     {
-        $id = $this->_getQuote()->getId();
-        $this->_getQuote()->load($id);
+        // The session's quote, whatever id the failed request left on the quote object
+        $this->_getQuote()->load($this->_getSession()->getQuoteId());
         return $this;
     }
 
@@ -494,14 +496,14 @@ class Mage_Adminhtml_Sales_Order_CreateController extends Mage_Adminhtml_Control
 
             $this->_processActionData('save');
             $paymentData = $this->getRequest()->getPost('payment');
-            if ($paymentData) {
+            if (is_array($paymentData) && $paymentData !== []) {
                 $paymentData['checks'] = Mage_Payment_Model_Method_Abstract::CHECK_USE_INTERNAL
                     | Mage_Payment_Model_Method_Abstract::CHECK_USE_FOR_COUNTRY
                     | Mage_Payment_Model_Method_Abstract::CHECK_USE_FOR_CURRENCY
                     | Mage_Payment_Model_Method_Abstract::CHECK_ORDER_TOTAL_MIN_MAX
                     | Mage_Payment_Model_Method_Abstract::CHECK_ZERO_TOTAL;
+                // importData() checks the method and assigns only the fields it accepts
                 $this->_getOrderCreateModel()->setPaymentData($paymentData);
-                $this->_getOrderCreateModel()->getQuote()->getPayment()->addData($paymentData);
             }
 
             $order = $this->_getOrderCreateModel()

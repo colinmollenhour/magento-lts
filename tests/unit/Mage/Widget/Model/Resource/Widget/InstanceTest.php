@@ -24,7 +24,7 @@ use Varien_Db_Adapter_Pdo_Mysql;
 use Zend_Db_Expr;
 
 /**
- * The layout update cleanup of the Mage_Widget 1.6.0.2 data upgrade, against the database
+ * The layout update cleanups of the Mage_Widget 1.6.0.2 and 1.6.0.3 data upgrades, against the database
  *
  * Each test runs in a transaction that is rolled back. Without a database connection the tests are skipped.
  */
@@ -39,6 +39,10 @@ final class InstanceTest extends OpenMageTest
     private const LOGGER_KEY = '_singleton/core/logger';
 
     private const UPGRADE_FILE = 'app/code/core/Mage/Widget/data/widget_setup/data-upgrade-1.6.0.1-1.6.0.2.php';
+
+    private const PARAMETERS_UPGRADE_FILE = 'app/code/core/Mage/Widget/data/widget_setup/data-upgrade-1.6.0.2-1.6.0.3.php';
+
+    private const VIEWED_TYPE = 'reports/product_widget_viewed';
 
     private static Subject $subject;
 
@@ -236,7 +240,181 @@ final class InstanceTest extends OpenMageTest
         self::assertStringContainsString('belongs to no widget instance', $this->findMessage($messages, sprintf('Kept layout update #%d:', $unowned)));
     }
 
-    private function createInstance(string $type): int
+    /**
+     * Undeclared parameters are removed from stored widget instances, and reported with the stored value first;
+     * instances of undeclared types, unreadable parameters and clean instances are left alone, and a second run changes nothing.
+     *
+     * @dataProvider provideParameterCleanupBatchData
+     * @group Model
+     */
+    public function testRemoveUndeclaredInstanceParameters(int $batchSize): void
+    {
+        $dirtyParameters = ['page_size' => '5', 'customer_id' => '42', 'template' => 'reports/widget/viewed/content/viewed_list.phtml'];
+        $dirty = $this->createInstance(self::VIEWED_TYPE, $dirtyParameters);
+        $unchanged = [
+            $this->createInstance(self::DECLARED_TYPE, ['page_id' => '2', 'anchor_text' => 'About']),
+            $this->createInstance(self::UNDECLARED_TYPE, ['text' => 'x']),
+            $this->createInstance(self::DECLARED_TYPE, 'not serialized'),
+            $this->createInstance(self::DECLARED_TYPE, ''),
+        ];
+        $before = array_combine($unchanged, array_map($this->getStoredParameters(...), $unchanged));
+
+        $reported = [];
+        $updated = self::$subject->removeUndeclaredInstanceParameters(function (array $updates) use (&$reported): void {
+            foreach ($updates as $update) {
+                // Reported while the row still holds the old value
+                self::assertSame($update['widget_parameters'], $this->getStoredParameters($update['instance_id']));
+                $reported[$update['instance_id']] = $update;
+            }
+        }, $batchSize);
+
+        self::assertSame(count($reported), $updated);
+        self::assertArrayHasKey($dirty, $reported);
+        self::assertSame(self::VIEWED_TYPE, $reported[$dirty]['type']);
+        self::assertSame(['customer_id'], $reported[$dirty]['removed']);
+        self::assertSame(serialize($dirtyParameters), $reported[$dirty]['widget_parameters']);
+        self::assertSame(
+            serialize(['page_size' => '5', 'template' => 'reports/widget/viewed/content/viewed_list.phtml']),
+            $this->getStoredParameters($dirty),
+        );
+
+        foreach ($before as $instanceId => $stored) {
+            self::assertArrayNotHasKey($instanceId, $reported);
+            self::assertSame($stored, $this->getStoredParameters($instanceId));
+        }
+
+        self::assertSame(0, self::$subject->removeUndeclaredInstanceParameters(static function (): void {
+            self::fail('A second run has nothing to change.');
+        }, $batchSize));
+    }
+
+    /**
+     * Stored layout updates are rebuilt in place without undeclared parameters, and reported with their XML first;
+     * their id, handle, links and widget page rows are kept, and a second run changes nothing.
+     *
+     * @dataProvider provideParameterCleanupBatchData
+     * @group Model
+     */
+    public function testRebuildLayoutUpdatesWithUndeclaredParameters(int $batchSize): void
+    {
+        $viewed = $this->createInstance(self::VIEWED_TYPE, ['page_size' => '5', 'customer_id' => '42']);
+        $link = $this->createInstance(self::DECLARED_TYPE);
+        $block = '<block type="' . self::VIEWED_TYPE . '" name="0123456789abcdef" template="reports/widget/viewed/column/viewed_default_list.phtml">';
+        $dirtyXml = '<reference name="right">' . $block
+            . '<action method="setData"><name>customer_id</name><value>42</value></action>'
+            . '<action method="setData"><name>page_size</name><value>5</value></action>'
+            . '</block></reference>';
+        $cleanXml = '<reference name="right">' . $block
+            . '<action method="setData"><name>page_size</name><value>5</value></action>'
+            . '</block></reference>';
+
+        // Interleaved, so batch boundaries fall between kept and rebuilt updates
+        $unchanged = [];
+        $unchanged[$this->addLayoutUpdate($link, $this->generatedXml(self::DECLARED_TYPE))] = $this->generatedXml(self::DECLARED_TYPE);
+        $dirty = $this->addLayoutUpdate($viewed, $dirtyXml);
+        $unchanged[$this->addLayoutUpdate($viewed, $cleanXml)] = $cleanXml;
+        $unchanged[$this->addLayoutUpdate($viewed, '')] = '';
+        $dirtyTwo = $this->addLayoutUpdate($viewed, $dirtyXml);
+
+        $reported = [];
+        $rebuilt = self::$subject->rebuildLayoutUpdatesWithUndeclaredParameters(function (array $updates) use (&$reported): void {
+            foreach ($updates as $update) {
+                // Reported while the row still holds the old XML
+                self::assertSame($update['xml'], $this->getStoredXml($update['layout_update_id']));
+                $reported[$update['layout_update_id']] = $update;
+            }
+        }, $batchSize);
+
+        self::assertSame(count($reported), $rebuilt);
+        foreach ([$dirty, $dirtyTwo] as $layoutUpdateId) {
+            self::assertArrayHasKey($layoutUpdateId, $reported);
+            self::assertSame($viewed, $reported[$layoutUpdateId]['instance_id']);
+            self::assertSame(self::VIEWED_TYPE, $reported[$layoutUpdateId]['type']);
+            self::assertSame(['customer_id'], $reported[$layoutUpdateId]['removed']);
+            self::assertSame($dirtyXml, $reported[$layoutUpdateId]['xml']);
+            self::assertSame($cleanXml, $reported[$layoutUpdateId]['new_xml']);
+            self::assertSame($cleanXml, $this->getStoredXml($layoutUpdateId));
+            foreach (['core/layout_update', 'core/layout_link', 'widget/widget_instance_page_layout'] as $table) {
+                self::assertSame(1, $this->countRows($table, $layoutUpdateId), $table);
+            }
+        }
+
+        foreach ($unchanged as $layoutUpdateId => $xml) {
+            self::assertArrayNotHasKey($layoutUpdateId, $reported);
+            self::assertSame($xml, $this->getStoredXml($layoutUpdateId));
+        }
+
+        self::assertSame(0, self::$subject->rebuildLayoutUpdatesWithUndeclaredParameters(static function (): void {
+            self::fail('A second run has nothing to change.');
+        }, $batchSize));
+    }
+
+    /**
+     * The 1.6.0.3 data upgrade cleans both the instance and its layout update, and logs the previous values first.
+     *
+     * @group Model
+     */
+    public function testParametersDataUpgrade(): void
+    {
+        $messages = [];
+        $logger = $this->createMock(Mage_Core_Model_Logger::class);
+        $logger->method('log')->willReturnCallback(static function (string $message, $level, string $file) use (&$messages): void {
+            if ($file === 'widget_instance_cleanup.log') {
+                $messages[] = $message;
+            }
+        });
+        Mage::unregister(self::LOGGER_KEY);
+        Mage::register(self::LOGGER_KEY, $logger);
+
+        $instance = $this->createInstance(self::VIEWED_TYPE, ['page_size' => '5', 'customer_id' => '42']);
+        $dirtyXml = '<reference name="right"><block type="' . self::VIEWED_TYPE . '" name="abc">'
+            . '<action method="setData"><name>customer_id</name><value>42</value></action>'
+            . '<action method="setData"><name>page_size</name><value>5</value></action>'
+            . '</block></reference>';
+        $layoutUpdate = $this->addLayoutUpdate($instance, $dirtyXml);
+
+        $setup = new Mage_Core_Model_Resource_Setup('widget_setup');
+        $file = Mage::getBaseDir() . DS . self::PARAMETERS_UPGRADE_FILE;
+        // Bound to the setup object, as Mage_Core_Model_Resource_Setup runs data upgrade files
+        $result = (fn() => include $file)->call($setup);
+
+        self::assertNotFalse($result);
+        self::assertSame(serialize(['page_size' => '5']), $this->getStoredParameters($instance));
+        self::assertSame(
+            '<reference name="right"><block type="' . self::VIEWED_TYPE . '" name="abc">'
+            . '<action method="setData"><name>page_size</name><value>5</value></action>'
+            . '</block></reference>',
+            $this->getStoredXml($layoutUpdate),
+        );
+
+        $instanceMessage = $this->findMessage($messages, sprintf('Removing parameters ["customer_id"] from widget instance #%d ', $instance));
+        self::assertStringContainsString('"customer_id\";s:2:\"42\"', $instanceMessage);
+        $layoutMessage = $this->findMessage($messages, sprintf('Rebuilding layout update #%d of widget instance #%d ', $layoutUpdate, $instance));
+        self::assertStringContainsString(json_encode($dirtyXml, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), $layoutMessage);
+    }
+
+    private function getStoredParameters(int $instanceId): string
+    {
+        return (string) self::$adapter->fetchOne(
+            self::$adapter->select()
+                ->from(self::$subject->getMainTable(), ['widget_parameters'])
+                ->where('instance_id = ?', $instanceId),
+        );
+    }
+
+    private function getStoredXml(int $layoutUpdateId): string
+    {
+        return (string) self::$adapter->fetchOne(
+            self::$adapter->select()
+                ->from(self::$subject->getTable('core/layout_update'), ['xml'])
+                ->where('layout_update_id = ?', $layoutUpdateId),
+        );
+    }
+
+    /**
+     * @param array<string, mixed>|string $parameters widget parameters, or the stored value as it is
+     */
+    private function createInstance(string $type, array|string $parameters = []): int
     {
         $table = self::$subject->getMainTable();
         self::$adapter->insert($table, [
@@ -244,7 +422,7 @@ final class InstanceTest extends OpenMageTest
             'package_theme'     => 'base/default',
             'title'             => 'Layout update cleanup test',
             'store_ids'         => '0',
-            'widget_parameters' => serialize([]),
+            'widget_parameters' => is_array($parameters) ? serialize($parameters) : $parameters,
             'sort_order'        => 0,
         ]);
 

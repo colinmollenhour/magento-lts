@@ -63,6 +63,40 @@ final class DownloadTest extends OpenMageTest
     }
 
     /**
+     * @dataProvider provideHostsTheClientWouldRewrite
+     */
+    public function testValidateUrlRejectsHostsThatAreNotAsciiNamesOrAddresses(string $url): void
+    {
+        $this->expectException(Mage_Core_Exception::class);
+        $this->expectExceptionMessage('The download URL host must be an IP address or an ASCII host name.');
+
+        $this->subject->validateUrlWrapper($url);
+    }
+
+    public static function provideHostsTheClientWouldRewrite(): Iterator
+    {
+        yield 'fullwidth label' => ["http://\u{FF58}.example.test:8080/file.zip"];
+        yield 'internationalized name' => ["https://b\u{FC}cher.example/file.zip"];
+        yield 'hexadecimal IPv4' => ['http://0x7f.1/file.zip'];
+        yield 'decimal IPv4' => ['http://2130706433/file.zip'];
+    }
+
+    public function testValidateUrlLowerCasesTheHost(): void
+    {
+        self::assertSame('xn--bcher-kva.example', $this->subject->validateUrlWrapper('https://XN--BCHER-KVA.Example/file.zip')['host']);
+    }
+
+    public function testInspectLinkUrlReportsInternationalizedHost(): void
+    {
+        $this->subject->dns["b\u{FC}cher.example"] = ['93.184.216.34'];
+
+        $result = $this->subject->inspectLinkUrl("https://b\u{FC}cher.example/file.zip");
+
+        self::assertFalse($result['allowed']);
+        self::assertStringContainsString('punycode (xn--) form', (string) $result['reason']);
+    }
+
+    /**
      * @dataProvider provideNonPublicHosts
      */
     public function testGetAllowedAddressRejectsNonPublicHosts(string $host): void

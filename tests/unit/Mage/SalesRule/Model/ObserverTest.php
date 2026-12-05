@@ -11,7 +11,9 @@ declare(strict_types=1);
 
 namespace OpenMage\Tests\Unit\Mage\SalesRule\Model;
 
+use Mage;
 use Mage_Sales_Model_Order;
+use Mage_Sales_Model_Quote;
 use Mage_SalesRule_Model_Observer as Subject;
 use OpenMage\Tests\Unit\OpenMageTest;
 use OpenMage\Tests\Unit\Traits\DataProvider\Mage\SalesRule\Model\ObserverTrait;
@@ -72,6 +74,28 @@ final class ObserverTest extends OpenMageTest
         (new ReflectionMethod($subject, '_setQuoteCounted'))->invoke($subject, $order);
 
         self::assertFalse($this->isQuoteCounted($subject, $order));
+    }
+
+    /**
+     * The quote gathers the applied rules of its addresses, so a new collection of its totals starts empty
+     *
+     * @group Model
+     */
+    public function testQuoteAppliedRulesAreClearedWhenItsCollectionStarts(): void
+    {
+        $config = Mage::app()->getConfig()->getNode('global/events/sales_quote_collect_totals_before/observers/salesrule');
+        self::assertNotFalse($config);
+        self::assertSame('salesrule/observer', (string) $config->class);
+        self::assertSame('resetQuoteAppliedRules', (string) $config->method);
+
+        $quote = new Mage_Sales_Model_Quote();
+        $quote->setAppliedRuleIds('5,6');
+
+        $observer = new Varien_Event_Observer(['event' => new Varien_Event(['quote' => $quote])]);
+
+        $subject = new Subject();
+        self::assertSame($subject, $subject->resetQuoteAppliedRules($observer));
+        self::assertSame('', $quote->getAppliedRuleIds());
     }
 
     private function isQuoteCounted(Subject $subject, Mage_Sales_Model_Order $order): bool

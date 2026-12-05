@@ -217,7 +217,9 @@ class Mage_Downloadable_Helper_Download extends Mage_Core_Helper_Abstract
      * Validate the download URL and return its parsed components
      *
      * Only the http and https schemes are accepted, every other stream wrapper
-     * (file, ftp, gopher, php, data, ...) is rejected before anything is fetched.
+     * (file, ftp, gopher, php, data, ...) is rejected before anything is fetched. The host must
+     * be an IP address or a plain ASCII host name (see Mage_Core_Helper_Network::normalizeHostName()),
+     * so that the name that is resolved and checked is the one sent in the Host header and SNI.
      *
      * @param  string                                                                                                                          $url
      * @return array{scheme: string, host: string, port?: int, user?: string, pass?: string, path?: string, query?: string, fragment?: string}
@@ -242,6 +244,14 @@ class Mage_Downloadable_Helper_Download extends Mage_Core_Helper_Abstract
             Mage::throwException(Mage::helper('downloadable')->__('Invalid download URL host.'));
         }
 
+        $host = $this->_getNetworkHelper()->normalizeHostName($urlProp['host']);
+        if ($host === null) {
+            Mage::throwException(Mage::helper('downloadable')->__(
+                'The download URL host must be an IP address or an ASCII host name. Enter internationalized domain names in their punycode (xn--) form.',
+            ));
+        }
+
+        $urlProp['host'] = $host;
         $urlProp['scheme'] = strtolower($urlProp['scheme']);
 
         return $urlProp;

@@ -491,6 +491,19 @@ class Mage_SalesRule_Model_Rule extends Mage_Rule_Model_Abstract
     }
 
     /**
+     * Remove the cached validation result for specific address
+     *
+     * @param  Mage_Sales_Model_Quote_Address $address
+     * @return $this
+     */
+    public function unsIsValidForAddress($address)
+    {
+        $addressId = $this->_getAddressId($address);
+        unset($this->_validatedAddresses[$addressId]);
+        return $this;
+    }
+
+    /**
      * Return id for address
      *
      * @param  Mage_Sales_Model_Quote_Address $address

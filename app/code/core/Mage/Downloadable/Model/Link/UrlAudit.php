@@ -26,7 +26,7 @@ class Mage_Downloadable_Model_Link_UrlAudit
     /**
      * Bump to make every store run the audit again after the destination checks change
      */
-    public const AUDIT_VERSION = '1';
+    public const AUDIT_VERSION = '2';
 
     /**
      * Upper bound on distinct hosts resolved in one run, to bound DNS time in cron

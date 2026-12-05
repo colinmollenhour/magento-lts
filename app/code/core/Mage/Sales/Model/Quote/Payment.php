@@ -125,6 +125,11 @@ class Mage_Sales_Model_Quote_Payment extends Mage_Payment_Model_Info
             ],
         );
 
+        if ($this->getMethod() !== $data->getMethod()) {
+            // The cached instance belongs to the previous method
+            $this->unsMethodInstance();
+        }
+
         $this->setMethod($data->getMethod());
         $method = $this->getMethodInstance();
 
@@ -156,6 +161,7 @@ class Mage_Sales_Model_Quote_Payment extends Mage_Payment_Model_Info
     #[Override]
     protected function _beforeSave()
     {
+        $this->_validateIdUnchanged();
         if ($this->getQuote()) {
             $this->setQuoteId($this->getQuote()->getId());
         }
@@ -168,6 +174,35 @@ class Mage_Sales_Model_Quote_Payment extends Mage_Payment_Model_Info
 
         $method->prepareSave();
         return parent::_beforeSave();
+    }
+
+    /**
+     * @inheritDoc
+     */
+    #[Override]
+    protected function _afterSave()
+    {
+        parent::_afterSave();
+        // A new payment is bound to its row from now on as well
+        $this->setOrigData($this->getIdFieldName(), $this->getId());
+        return $this;
+    }
+
+    /**
+     * Refuse to save this object under the id of another row
+     *
+     * Once loaded or saved, the object belongs to its row. An id changed after that (for example by data copied
+     * from a request) would make the save overwrite the other row.
+     *
+     * @throws Mage_Core_Exception
+     */
+    protected function _validateIdUnchanged(): void
+    {
+        $origId = $this->getOrigData($this->getIdFieldName());
+        $id = $this->getId();
+        if ($origId !== null && $origId !== '' && $id !== null && $id !== '' && (string) $origId !== (string) $id) {
+            Mage::throwException(Mage::helper('sales')->__('The quote payment cannot be saved under the ID of another payment.'));
+        }
     }
 
     /**
