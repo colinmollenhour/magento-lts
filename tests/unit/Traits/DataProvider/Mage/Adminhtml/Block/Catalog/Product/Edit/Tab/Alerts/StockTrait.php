@@ -11,4 +11,16 @@ declare(strict_types=1);
 
 namespace OpenMage\Tests\Unit\Traits\DataProvider\Mage\Adminhtml\Block\Catalog\Product\Edit\Tab\Alerts;
 
-trait StockTrait {}
+use Generator;
+
+trait StockTrait
+{
+    /**
+     * @return Generator<string, array{bool}>
+     */
+    public static function provideCustomersAllowedData(): Generator
+    {
+        yield 'manage customers allowed' => [true];
+        yield 'manage customers denied' => [false];
+    }
+}

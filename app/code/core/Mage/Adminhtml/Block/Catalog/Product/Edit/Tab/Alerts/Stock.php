@@ -28,6 +28,47 @@ class Mage_Adminhtml_Block_Catalog_Product_Edit_Tab_Alerts_Stock extends Mage_Ad
     }
 
     /**
+     * Whether the current admin may see the subscribed customers
+     *
+     * The grid lists the names and emails of subscribed customers, so it needs Manage Customers,
+     * wherever a layout places it.
+     */
+    public function canViewSubscribers(): bool
+    {
+        return Mage::getSingleton('admin/session')->isAllowed('customer/manage');
+    }
+
+    /**
+     * Prepare the grid only for admins who may see the subscribed customers
+     *
+     * @inheritDoc
+     */
+    #[Override]
+    protected function _prepareGrid()
+    {
+        if (!$this->canViewSubscribers()) {
+            return $this;
+        }
+
+        return parent::_prepareGrid();
+    }
+
+    /**
+     * Render the grid only for admins who may see the subscribed customers
+     *
+     * @inheritDoc
+     */
+    #[Override]
+    protected function _toHtml()
+    {
+        if (!$this->canViewSubscribers()) {
+            return '';
+        }
+
+        return parent::_toHtml();
+    }
+
+    /**
      * @inheritDoc
      */
     #[Override]

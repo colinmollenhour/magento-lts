@@ -54,6 +54,8 @@ class Mage_Adminhtml_Catalog_ProductController extends Mage_Adminhtml_Controller
         return match (strtolower($this->getRequest()->getActionName())) {
             'reviews' => $session->isAllowed('catalog/reviews_ratings/reviews/all'),
             'taggrid', 'tagcustomergrid' => $session->isAllowed('catalog/tag/all'),
+            // The product alert grids list the names and emails of subscribed customers
+            'alertspricegrid', 'alertsstockgrid' => $session->isAllowed('customer/manage'),
             'gridonly' => in_array($this->getRequest()->getParam('gridOnlyBlock'), static::GRID_ONLY_BLOCKS, true),
             default => true,
         };

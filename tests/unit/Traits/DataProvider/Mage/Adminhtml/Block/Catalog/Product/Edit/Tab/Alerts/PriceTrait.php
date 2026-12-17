@@ -11,4 +11,16 @@ declare(strict_types=1);
 
 namespace OpenMage\Tests\Unit\Traits\DataProvider\Mage\Adminhtml\Block\Catalog\Product\Edit\Tab\Alerts;
 
-trait PriceTrait {}
+use Generator;
+
+trait PriceTrait
+{
+    /**
+     * @return Generator<string, array{bool}>
+     */
+    public static function provideCustomersAllowedData(): Generator
+    {
+        yield 'manage customers allowed' => [true];
+        yield 'manage customers denied' => [false];
+    }
+}

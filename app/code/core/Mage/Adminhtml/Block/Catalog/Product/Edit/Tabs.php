@@ -108,10 +108,7 @@ class Mage_Adminhtml_Block_Catalog_Product_Edit_Tabs extends Mage_Adminhtml_Bloc
                 'class'     => 'ajax',
             ]);
 
-            $alertPriceAllow = Mage::getStoreConfig('catalog/productalert/allow_price');
-            $alertStockAllow = Mage::getStoreConfig('catalog/productalert/allow_stock');
-
-            if (($alertPriceAllow || $alertStockAllow) && !$product->isGrouped()) {
+            if ($this->canShowProductAlerts()) {
                 $this->addTab('productalert', [
                     'label'     => Mage::helper('catalog')->__('Product Alerts'),
                     'content'   => $this->_translateHtml($this->getLayout()
@@ -184,6 +181,24 @@ class Mage_Adminhtml_Block_Catalog_Product_Edit_Tabs extends Mage_Adminhtml_Bloc
         }
 
         return $this->getDataByKey('product');
+    }
+
+    /**
+     * Whether the product editor shows the Product Alerts tab
+     *
+     * The tab lists the names and emails of subscribed customers, so it needs Manage Customers,
+     * as its grid actions do.
+     */
+    public function canShowProductAlerts(): bool
+    {
+        if (!Mage::getStoreConfigFlag('catalog/productalert/allow_price')
+            && !Mage::getStoreConfigFlag('catalog/productalert/allow_stock')
+        ) {
+            return false;
+        }
+
+        return !$this->getProduct()->isGrouped()
+            && Mage::getSingleton('admin/session')->isAllowed('customer/manage');
     }
 
     /**
