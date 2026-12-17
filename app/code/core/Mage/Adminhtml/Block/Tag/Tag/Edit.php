@@ -26,22 +26,25 @@ class Mage_Adminhtml_Block_Tag_Tag_Edit extends Mage_Adminhtml_Block_Widget_Form
 
         parent::__construct();
 
-        if ($this->getRequest()->getParam('product_id')) {
+        // Only pass on ids, so request values cannot add route parameters to the signed URLs.
+        $productId = (int) $this->getRequest()->getParam('product_id');
+        if ($productId > 0) {
             $this->_updateButton(
                 self::BUTTON_TYPE_BACK,
                 'onclick',
                 Mage::helper('core/js')->getSetLocationJs(
-                    $this->getUrl('*/catalog_product/edit', ['id' => $this->getRequest()->getParam('product_id')]),
+                    $this->getUrl('*/catalog_product/edit', ['id' => $productId]),
                 ),
             );
         }
 
-        if ($this->getRequest()->getParam('customer_id')) {
+        $customerId = (int) $this->getRequest()->getParam('customer_id');
+        if ($customerId > 0) {
             $this->_updateButton(
                 self::BUTTON_TYPE_BACK,
                 'onclick',
                 Mage::helper('core/js')->getSetLocationJs(
-                    $this->getUrl('*/customer/edit', ['id' => $this->getRequest()->getParam('customer_id')]),
+                    $this->getUrl('*/customer/edit', ['id' => $customerId]),
                 ),
             );
         }
@@ -59,7 +62,7 @@ class Mage_Adminhtml_Block_Tag_Tag_Edit extends Mage_Adminhtml_Block_Widget_Form
                 Mage::helper('core/js')->getDeleteConfirmJs(
                     $this->getUrl(
                         '*/*/delete',
-                        [$this->_objectId => $this->getRequest()->getParam($this->_objectId), 'ret' => 'pending'],
+                        [$this->_objectId => (int) $this->getRequest()->getParam($this->_objectId), 'ret' => 'pending'],
                     ),
                 ),
             );

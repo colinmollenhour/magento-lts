@@ -62,7 +62,7 @@ class Mage_Adminhtml_Block_Widget_Grid_Column_Filter_Date extends Mage_Adminhtml
                 . ' title="' . $this->escapeHtml(Mage::helper('adminhtml')->__('Date selector')) . '"/>'
             . '</div></div>';
         $html .= '<input type="hidden" name="' . $this->_getHtmlName() . '[locale]"'
-            . 'value="' . $this->getLocale()->getLocaleCode() . '"/>';
+            . 'value="' . $this->escapeHtml($this->getLocale()->getLocaleCode()) . '"/>';
         return $html . ('<script type="text/javascript">
             Calendar.setup({
                 inputField : "' . $htmlId . '_from",
@@ -105,15 +105,24 @@ class Mage_Adminhtml_Block_Widget_Grid_Column_Filter_Date extends Mage_Adminhtml
         </script>');
     }
 
+    /**
+     * Return the value for an input's value attribute, HTML-escaped
+     *
+     * A "from" or "to" value that does not parse as a date is kept as entered so the admin can correct it; it
+     * comes from the request and must be escaped like every other filter value.
+     *
+     * @param  mixed  $index
+     * @return string
+     */
     #[Override]
     public function getEscapedValue($index = null)
     {
         $value = $this->getValue($index);
         if ($value instanceof Zend_Date) {
-            return $value->toString($this->getLocale()->getDateFormat(Mage_Core_Model_Locale::FORMAT_TYPE_SHORT));
+            $value = $value->toString($this->getLocale()->getDateFormat(Mage_Core_Model_Locale::FORMAT_TYPE_SHORT));
         }
 
-        return $value;
+        return is_scalar($value) ? htmlspecialchars((string) $value) : '';
     }
 
     public function getValue($index = null)

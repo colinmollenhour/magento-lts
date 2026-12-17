@@ -78,9 +78,10 @@ final class EditButtonUrlTest extends OpenMageTest
      */
     public function testReviewEditorButtonUrlsAreEncoded(string $value): void
     {
-        // the review editor's "Back" button returns to the product or customer the review was opened from
-        foreach (['productId' => '/catalog_product/edit/id/', 'customerId' => '/customer/edit/id/'] as $param => $backPath) {
-            $this->setRequest('catalog_product_review', 'edit', [$param => $value]);
+        // the review editor's "Back" button returns to the product or customer the review was opened from;
+        // only the numeric id is passed on (GHSA-68m2-4x6m-qpvw)
+        foreach (['productId' => '/catalog_product/edit/id/7/', 'customerId' => '/customer/edit/id/7/'] as $param => $backPath) {
+            $this->setRequest('catalog_product_review', 'edit', [$param => '7' . $value]);
 
             $subject = new Mage_Adminhtml_Block_Review_Edit();
             $buttons = (new ReflectionProperty($subject, '_buttons'))->getValue($subject);

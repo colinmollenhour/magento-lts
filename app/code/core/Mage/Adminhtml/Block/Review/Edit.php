@@ -25,28 +25,26 @@ class Mage_Adminhtml_Block_Review_Edit extends Mage_Adminhtml_Block_Widget_Form_
         $this->_updateButton(self::BUTTON_TYPE_SAVE, 'id', 'save_button');
         $this->_updateButton(self::BUTTON_TYPE_DELETE, 'label', Mage::helper('review')->__('Delete Review'));
 
-        if ($this->getRequest()->getParam('productId', false)) {
+        // The editor opens without a secret key, and the URLs below are signed for the current admin session.
+        // Only pass on ids, so request values cannot add route parameters to the signed URLs.
+        $productId = (int) $this->getRequest()->getParam('productId');
+        if ($productId > 0) {
             $this->_updateButton(
                 self::BUTTON_TYPE_BACK,
                 'onclick',
                 Mage::helper('core/js')->getSetLocationJs(
-                    $this->getUrl(
-                        '*/catalog_product/edit',
-                        ['id' => $this->getRequest()->getParam('productId', false)],
-                    ),
+                    $this->getUrl('*/catalog_product/edit', ['id' => $productId]),
                 ),
             );
         }
 
-        if ($this->getRequest()->getParam('customerId', false)) {
+        $customerId = (int) $this->getRequest()->getParam('customerId');
+        if ($customerId > 0) {
             $this->_updateButton(
                 self::BUTTON_TYPE_BACK,
                 'onclick',
                 Mage::helper('core/js')->getSetLocationJs(
-                    $this->getUrl(
-                        '*/customer/edit',
-                        ['id' => $this->getRequest()->getParam('customerId', false)],
-                    ),
+                    $this->getUrl('*/customer/edit', ['id' => $customerId]),
                 ),
             );
         }
@@ -64,7 +62,7 @@ class Mage_Adminhtml_Block_Review_Edit extends Mage_Adminhtml_Block_Widget_Form_
                     $this->getUrl(
                         '*/*/delete',
                         [
-                            $this->_objectId => $this->getRequest()->getParam($this->_objectId),
+                            $this->_objectId => $this->_getReviewId(),
                             'ret'           => 'pending',
                         ],
                     ),
@@ -75,7 +73,7 @@ class Mage_Adminhtml_Block_Review_Edit extends Mage_Adminhtml_Block_Widget_Form_
 
         if ($this->getRequest()->getParam($this->_objectId)) {
             $reviewData = Mage::getModel('review/review')
-                ->load($this->getRequest()->getParam($this->_objectId));
+                ->load($this->_getReviewId());
             Mage::register('review_data', $reviewData);
         }
 
@@ -102,6 +100,26 @@ class Mage_Adminhtml_Block_Review_Edit extends Mage_Adminhtml_Block_Widget_Form_
                  Event.observe($("select_stores"), \'change\', review.updateRating);
            });
         ';
+    }
+
+    /**
+     * @inheritDoc
+     */
+    #[Override]
+    public function getDeleteUrl()
+    {
+        return $this->getUrl('*/*/delete', [
+            $this->_objectId => $this->_getReviewId(),
+            Mage_Core_Model_Url::FORM_KEY => $this->getFormKey(),
+        ]);
+    }
+
+    /**
+     * The id of the review being edited, as an integer
+     */
+    protected function _getReviewId(): int
+    {
+        return (int) $this->getRequest()->getParam($this->_objectId);
     }
 
     /**
