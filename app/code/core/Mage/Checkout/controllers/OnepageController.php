@@ -88,6 +88,16 @@ class Mage_Checkout_OnepageController extends Mage_Checkout_Controller_Action
             return true;
         }
 
+        // A persistent shopping cart gives a visitor who is not logged in the remembered customer's quote: checkout
+        // needs the login (or registration, which makes the quote a guest quote) first
+        if ($this->getOnepage()->isQuoteOfOtherCustomer()) {
+            Mage::getSingleton('checkout/session')->addNotice(
+                $this->__('To proceed to Checkout, please log in using your email address.'),
+            );
+            $this->_ajaxRedirectResponse();
+            return true;
+        }
+
         $action = strtolower($this->getRequest()->getActionName());
         if (Mage::getSingleton('checkout/session')->getCartWasUpdated(true)
             && !in_array($action, ['index', 'progress'], true)

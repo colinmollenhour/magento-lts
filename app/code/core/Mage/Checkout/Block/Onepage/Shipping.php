@@ -52,7 +52,9 @@ class Mage_Checkout_Block_Onepage_Shipping extends Mage_Checkout_Block_Onepage_A
      */
     public function getAddress()
     {
-        $this->_address ??= $this->getQuote()->getShippingAddress();
+        $this->_address ??= $this->isQuoteOfOtherCustomer()
+            ? Mage::getModel('sales/quote_address')
+            : $this->getQuote()->getShippingAddress();
 
         return $this->_address;
     }

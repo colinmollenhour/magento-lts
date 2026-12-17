@@ -82,7 +82,10 @@ class Mage_Checkout_Block_Onepage_Billing extends Mage_Checkout_Block_Onepage_Ab
     public function getAddress()
     {
         if (is_null($this->_address)) {
-            if ($this->isCustomerLoggedIn()) {
+            if ($this->isQuoteOfOtherCustomer()) {
+                // not the address of a quote customer who is not logged in (persistent shopping cart)
+                $this->_address = Mage::getModel('sales/quote_address');
+            } elseif ($this->isCustomerLoggedIn()) {
                 $this->_address = $this->getQuote()->getBillingAddress();
                 if (!$this->_address->getFirstname()) {
                     $this->_address->setFirstname($this->getQuote()->getCustomer()->getFirstname());
@@ -195,9 +198,35 @@ class Mage_Checkout_Block_Onepage_Billing extends Mage_Checkout_Block_Onepage_Ab
     public function getTaxvatHtml()
     {
         return $this->_getTaxvat()
-            ->setTaxvat($this->getQuote()->getCustomerTaxvat())
+            ->setTaxvat($this->getQuoteCustomerTaxvat())
             ->setFieldIdFormat('billing:%s')
             ->setFieldNameFormat('billing[%s]')
             ->toHtml();
+    }
+
+    /**
+     * Date of birth to prefill, empty when the quote belongs to a customer who is not logged in
+     */
+    public function getQuoteCustomerDob(): string
+    {
+        return $this->isQuoteOfOtherCustomer() ? '' : (string) $this->getQuote()->getCustomerDob();
+    }
+
+    /**
+     * Gender to prefill, null when the quote belongs to a customer who is not logged in
+     *
+     * @return null|int|string
+     */
+    public function getQuoteCustomerGender()
+    {
+        return $this->isQuoteOfOtherCustomer() ? null : $this->getQuote()->getCustomerGender();
+    }
+
+    /**
+     * Tax/VAT number to prefill, empty when the quote belongs to a customer who is not logged in
+     */
+    public function getQuoteCustomerTaxvat(): string
+    {
+        return $this->isQuoteOfOtherCustomer() ? '' : (string) $this->getQuote()->getCustomerTaxvat();
     }
 }

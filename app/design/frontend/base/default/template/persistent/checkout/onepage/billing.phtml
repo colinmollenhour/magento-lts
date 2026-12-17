@@ -121,12 +121,12 @@
                 <li class="fields">
                 <?php if ($_dob->isEnabled()): ?>
                     <div class="field">
-                        <?php echo $_dob->setDate($this->getQuote()->getCustomerDob())->setFieldIdFormat('billing:%s')->setFieldNameFormat('billing[%s]')->toHtml() ?>
+                        <?php echo $_dob->setDate($this->getQuoteCustomerDob())->setFieldIdFormat('billing:%s')->setFieldNameFormat('billing[%s]')->toHtml() ?>
                     </div>
                 <?php endif ?>
                 <?php if ($_gender->isEnabled()): ?>
                     <div class="field">
-                        <?php echo $_gender->setGender($this->getQuote()->getCustomerGender())->setFieldIdFormat('billing:%s')->setFieldNameFormat('billing[%s]')->toHtml() ?>
+                        <?php echo $_gender->setGender($this->getQuoteCustomerGender())->setFieldIdFormat('billing:%s')->setFieldNameFormat('billing[%s]')->toHtml() ?>
                     </div>
                 <?php endif ?>
                 </li>
