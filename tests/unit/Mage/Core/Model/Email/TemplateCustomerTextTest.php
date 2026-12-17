@@ -12,14 +12,18 @@ declare(strict_types=1);
 namespace OpenMage\Tests\Unit\Mage\Core\Model\Email;
 
 use Mage;
+use Mage_Admin_Helper_Block;
 use Mage_Core_Model_Email_Template;
 use OpenMage\Tests\Unit\OpenMageTest;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
+use ReflectionProperty;
 use Varien_Object;
 
 /**
  * HTML transactional emails print text that comes from the customer or a third-party checkout (email address, name,
- * order comment, alert errors) escaped once, as the code that sends them passes it unescaped
+ * order comment, alert errors), and the comment that staff or an API client add to an order, invoice, shipment or
+ * credit memo, escaped once, as the code that sends them passes it unescaped
  */
 final class TemplateCustomerTextTest extends OpenMageTest
 {
@@ -29,6 +33,18 @@ final class TemplateCustomerTextTest extends OpenMageTest
      * Inlining the CSS writes "&quot;" in text as a plain quote, which is the same text
      */
     private const ESCAPED = '#Tom &amp; Jerry &lt;a href=(?:"|&quot;)https://attacker\\.example/(?:"|&quot;)&gt;Sign in&lt;/a&gt;#';
+
+    private const BLOCK_HELPER_KEY = '_helper/admin/block';
+
+    private const COMMENT = "Tom & Jerry <b>shipped</b> <i>2</i> <u>boxes</u> <strong>today</strong><br />\n"
+        . '<img src=x onerror=alert(1)> <a href="https://attacker.example/">Sign in</a>';
+
+    /**
+     * The bare formatting tags the admin comment history also shows are kept, the line break included; anything else
+     * is printed as text. Inlining the CSS adds a style attribute to some of the tags.
+     */
+    private const COMMENT_ESCAPED = '#Tom &amp; Jerry <b>shipped</b> <i>2</i> <u>boxes</u> <strong(?: style="[^"]*")?>today</strong><br ?/?>\n'
+        . '&lt;img src=x onerror=alert\\(1\\)&gt; &lt;a href=(?:"|&quot;)https://attacker\\.example/(?:"|&quot;)&gt;Sign in&lt;/a&gt;#';
 
     /**
      * @return iterable<string, array{string, string, array<string, mixed>}>
@@ -68,5 +84,65 @@ final class TemplateCustomerTextTest extends OpenMageTest
 
         // The variables offered when an administrator edits a copy of the template
         self::assertContains('{{' . $variable . '}}', array_column($template->getVariablesOptionArray(), 'value'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideSalesCommentTemplates(): iterable
+    {
+        foreach (['order', 'invoice', 'shipment', 'creditmemo'] as $entity) {
+            if ($entity !== 'order') {
+                yield "new $entity" => ["sales_email_{$entity}_template"];
+                yield "new $entity, guest" => ["sales_email_{$entity}_guest_template"];
+            }
+
+            yield "$entity update" => ["sales_email_{$entity}_comment_template"];
+            yield "$entity update, guest" => ["sales_email_{$entity}_comment_guest_template"];
+        }
+    }
+
+    #[DataProvider('provideSalesCommentTemplates')]
+    public function testSalesCommentIsEscapedKeepingSimpleFormatting(string $templateId): void
+    {
+        $template = Mage::getModel('core/email_template');
+        self::assertInstanceOf(Mage_Core_Model_Email_Template::class, $template);
+        $template->loadDefault($templateId, 'en_US');
+
+        // The new shipment email prints the tracking numbers with {{block type='core/template'}}. Without this, the
+        // allow-list is read from the database, and the whole email comes out empty when there is none.
+        $allowedBlocks = (new ReflectionClass(Mage_Admin_Helper_Block::class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty(Mage_Admin_Helper_Block::class, '_allowedTypes'))->setValue($allowedBlocks, ['core/template' => 1]);
+        $previousHelper = Mage::registry(self::BLOCK_HELPER_KEY);
+        Mage::unregister(self::BLOCK_HELPER_KEY);
+        Mage::register(self::BLOCK_HELPER_KEY, $allowedBlocks);
+
+        try {
+            $document = new Varien_Object(['increment_id' => '100000001', 'all_items' => []]);
+            $body = (string) $template->getProcessedTemplate([
+                'order' => new Varien_Object(['increment_id' => '100000001', 'customer_name' => 'Tom']),
+                'invoice' => $document,
+                'shipment' => $document,
+                'creditmemo' => $document,
+                'comment' => self::COMMENT,
+                'store' => Mage::app()->getStore(),
+            ]);
+        } finally {
+            Mage::unregister(self::BLOCK_HELPER_KEY);
+            if ($previousHelper !== null) {
+                Mage::register(self::BLOCK_HELPER_KEY, $previousHelper);
+            }
+        }
+
+        self::assertMatchesRegularExpression(self::COMMENT_ESCAPED, $body);
+        self::assertStringNotContainsString('<img src=x', $body);
+        self::assertStringNotContainsString('<a href="https://attacker', $body);
+        self::assertStringNotContainsString('&amp;lt;', $body);
+
+        // The variables offered when an administrator edits a copy of the template
+        self::assertContains(
+            '{{htmlescape var=$comment allowed_tags=b,br,strong,i,u}}',
+            array_column($template->getVariablesOptionArray(), 'value'),
+        );
     }
 }

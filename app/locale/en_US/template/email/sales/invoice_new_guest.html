@@ -13,7 +13,7 @@
 "var order.shipping_address.format('html')":"Shipping Address",
 "var order.shipping_description":"Shipping Description",
 "layout area=\"frontend\" handle=\"sales_email_order_invoice_items\" invoice=$invoice order=$order":"Invoice Items Grid",
-"var comment":"Invoice Comment"}
+"htmlescape var=$comment allowed_tags=b,br,strong,i,u":"Invoice Comment"}
 @-->
 <!--@styles
 @-->
@@ -61,7 +61,7 @@
             {{if comment}}
             <table cellspacing="0" cellpadding="0" class="message-container">
                 <tr>
-                    <td>{{var comment}}</td>
+                    <td>{{htmlescape var=$comment allowed_tags=b,br,strong,i,u}}</td>
                 </tr>
             </table>
             {{/if}}
