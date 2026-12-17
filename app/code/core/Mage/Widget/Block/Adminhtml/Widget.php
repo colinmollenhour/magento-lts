@@ -30,8 +30,10 @@ class Mage_Widget_Block_Adminhtml_Widget extends Mage_Adminhtml_Block_Widget_For
         $this->_updateButton(self::BUTTON_TYPE_SAVE, 'id', 'insert_button');
         $this->_updateButton(self::BUTTON_TYPE_SAVE, 'onclick', 'wWidget.insertWidget()');
 
+        $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
         $this->_formScripts[] = 'wWidget = new WysiwygWidget.Widget('
-            . '"widget_options_form", "select_widget_type", "widget_options", "'
-            . $this->getUrl('*/*/loadOptions') . '", "' . $this->getRequest()->getParam('widget_target_id') . '");';
+            . '"widget_options_form", "select_widget_type", "widget_options", '
+            . json_encode($this->getUrl('*/*/loadOptions'), $jsonFlags) . ', '
+            . json_encode((string) $this->getRequest()->getParam('widget_target_id'), $jsonFlags) . ');';
     }
 }
