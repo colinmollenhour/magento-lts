@@ -321,6 +321,30 @@ class Mage_Checkout_Model_Type_Onepage
     }
 
     /**
+     * Whether the quote belongs to a customer other than the one who is logged in
+     *
+     * A persistent shopping cart gives a visitor who is not logged in the quote of the customer it remembers. That
+     * visitor may use the cart, but must not act as the customer in checkout: they log in or register first.
+     */
+    public function isQuoteOfOtherCustomer(): bool
+    {
+        $quoteCustomerId = (int) $this->getQuote()->getCustomerId();
+        return $quoteCustomerId > 0 && $quoteCustomerId !== $this->getCustomerSession()->getLoggedInCustomerId();
+    }
+
+    /**
+     * Whether an address book entry can be used for the quote: it must belong to the customer who is logged in and
+     * whose quote it is
+     */
+    protected function canUseCustomerAddress(Mage_Customer_Model_Address $customerAddress): bool
+    {
+        $customerId = $this->getCustomerSession()->getLoggedInCustomerId();
+        return $customerId !== null
+            && (int) $customerAddress->getCustomerId() === $customerId
+            && (int) $this->getQuote()->getCustomerId() === $customerId;
+    }
+
+    /**
      * Get customer address by identifier
      *
      * @param  int                         $addressId
@@ -365,7 +389,7 @@ class Mage_Checkout_Model_Type_Onepage
         if (!empty($customerAddressId)) {
             $customerAddress = Mage::getModel('customer/address')->load($customerAddressId);
             if ($customerAddress->getId()) {
-                if ($customerAddress->getCustomerId() != $this->getQuote()->getCustomerId()) {
+                if (!$this->canUseCustomerAddress($customerAddress)) {
                     return ['error' => 1,
                         'message' => Mage::helper('checkout')->__('Customer Address is not valid.'),
                     ];
@@ -400,8 +424,8 @@ class Mage_Checkout_Model_Type_Onepage
             $address->setSaveInAddressBook(empty($data['save_in_address_book']) ? 0 : 1);
         }
 
-        // set email for newly created user
-        if (!$address->getEmail() && $this->getQuote()->getCustomerEmail()) {
+        // set email for newly created user; not the email of a quote customer who is not logged in
+        if (!$address->getEmail() && $this->getQuote()->getCustomerEmail() && !$this->isQuoteOfOtherCustomer()) {
             $address->setEmail($this->getQuote()->getCustomerEmail());
         }
 
@@ -653,7 +677,7 @@ class Mage_Checkout_Model_Type_Onepage
         if (!empty($customerAddressId)) {
             $customerAddress = Mage::getModel('customer/address')->load($customerAddressId);
             if ($customerAddress->getId()) {
-                if ($customerAddress->getCustomerId() != $this->getQuote()->getCustomerId()) {
+                if (!$this->canUseCustomerAddress($customerAddress)) {
                     return ['error' => 1,
                         'message' => Mage::helper('checkout')->__('Customer Address is not valid.'),
                     ];

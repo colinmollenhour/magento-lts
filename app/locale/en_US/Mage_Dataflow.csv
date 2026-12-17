@@ -14,6 +14,7 @@
 "Error in field mapping: field list for mapping is not defined.","Error in field mapping: field list for mapping is not defined."
 "File ""%s"" does not exist.","File ""%s"" does not exist."
 "File name ""%s"" must be a relative name below the configured path.","File name ""%s"" must be a relative name below the configured path."
+"File name ""%s"" must not contain control characters, angle brackets or quotes.","File name ""%s"" must not contain control characters, angle brackets or quotes."
 "Found %d rows.","Found %d rows."
 "Invalid entity type.","Invalid entity type."
 "Invalid file format.","Invalid file format."

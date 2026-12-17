@@ -237,6 +237,14 @@
                     </persistent>
                 </observers>
             </render_block>
+            <payment_method_is_active>
+                <observers>
+                    <persistent>
+                        <class>persistent/observer</class>
+                        <method>disableBillingAgreementMethods</method>
+                    </persistent>
+                </observers>
+            </payment_method_is_active>
             <update_customer_cookies>
                 <observers>
                     <persistent>

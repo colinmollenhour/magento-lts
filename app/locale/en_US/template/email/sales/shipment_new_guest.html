@@ -13,7 +13,7 @@
 "var order.shipping_description":"Shipping Description",
 "layout handle=\"sales_email_order_shipment_items\" shipment=$shipment order=$order":"Shipment Items Grid",
 "block type='core/template' area='frontend' template='email/order/shipment/track.phtml' shipment=$shipment order=$order":"Shipment Track Details",
-"var comment":"Shipment Comment"}
+"htmlescape var=$comment allowed_tags=b,br,strong,i,u":"Shipment Comment"}
 @-->
 <!--@styles
 @-->
@@ -60,7 +60,7 @@
             {{if comment}}
             <table cellspacing="0" cellpadding="0" class="message-container">
                 <tr>
-                    <td>{{var comment}}</td>
+                    <td>{{htmlescape var=$comment allowed_tags=b,br,strong,i,u}}</td>
                 </tr>
             </table>
             {{/if}}

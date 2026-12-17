@@ -55,6 +55,71 @@ final class IoTest extends OpenMageTest
     }
 
     /**
+     * The admin lists and links file names, so markup and control characters are refused (GHSA-wxmj-wx8w-gmwx)
+     *
+     * @dataProvider provideFileNamesWithUnsafeCharacters
+     * @group Model
+     */
+    public function testValidateLocalFileNameRefusesUnsafeCharacters(string $filename): void
+    {
+        $this->expectException(Mage_Core_Exception::class);
+        $this->expectExceptionMessage('must not contain control characters, angle brackets or quotes');
+
+        Subject::validateLocalFileName($filename);
+    }
+
+    /**
+     * @return Iterator<string, array{string}>
+     */
+    public static function provideFileNamesWithUnsafeCharacters(): Iterator
+    {
+        yield 'markup' => ['"><img src=x onerror=alert(1)>.csv'];
+        yield 'less than' => ['<x.csv'];
+        yield 'greater than' => ['x>.csv'];
+        yield 'double quote' => ['a"b.csv'];
+        yield 'single quote' => ["a'b.csv"];
+        yield 'control character' => ["a\x01.csv"];
+        yield 'newline' => ["a\n.csv"];
+        yield 'tab' => ["a\t.csv"];
+        yield 'delete' => ["a\x7F.csv"];
+        yield 'in subdirectory' => ['sub/<x>/file.csv'];
+    }
+
+    /**
+     * The refused name is shown escaped and without control characters
+     *
+     * @group Model
+     */
+    public function testValidateLocalFileNameEscapesRefusedName(): void
+    {
+        $this->expectException(Mage_Core_Exception::class);
+        $this->expectExceptionMessage('File name "&lt;b&gt;x.csv" must not contain');
+
+        Subject::validateLocalFileName("<b>\x01x.csv");
+    }
+
+    /**
+     * @dataProvider provideValidFileNames
+     * @doesNotPerformAssertions
+     * @group Model
+     */
+    public function testValidateLocalFileNameAcceptsPlainNames(string $filename): void
+    {
+        Subject::validateLocalFileName($filename);
+    }
+
+    /**
+     * @return Iterator<string, array{string}>
+     */
+    public static function provideValidFileNames(): Iterator
+    {
+        yield 'plain' => ['export_all_products.csv'];
+        yield 'subdirectory' => ['sub/dir/file.csv'];
+        yield 'space and ampersand' => ['a b & c.csv'];
+        yield 'unicode' => ['produits_été.csv'];
+    }
+
+    /**
      * An absolute path is no longer validated as if it were relative to the OpenMage root
      *
      * @group Model

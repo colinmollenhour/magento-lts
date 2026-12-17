@@ -79,6 +79,20 @@ abstract class Mage_Checkout_Block_Onepage_Abstract extends Mage_Core_Block_Temp
     }
 
     /**
+     * Whether the quote belongs to a customer other than the one who is logged in
+     *
+     * A persistent shopping cart gives a visitor who is not logged in the quote of the customer it remembers. The
+     * checkout must not show that customer's addresses and personal data to the visitor.
+     */
+    public function isQuoteOfOtherCustomer(): bool
+    {
+        /** @var Mage_Customer_Model_Session $customerSession */
+        $customerSession = Mage::getSingleton('customer/session');
+        $quoteCustomerId = (int) $this->getQuote()->getCustomerId();
+        return $quoteCustomerId > 0 && $quoteCustomerId !== $customerSession->getLoggedInCustomerId();
+    }
+
+    /**
      * @return mixed
      */
     public function getCountryCollection()

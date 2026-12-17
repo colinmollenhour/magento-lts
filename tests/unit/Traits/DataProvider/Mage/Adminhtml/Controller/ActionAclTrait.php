@@ -106,6 +106,14 @@ trait ActionAclTrait
             yield "product $action allowed with all tags" => [$product, $action, [], [...$products, $allTags], true];
         }
 
+        // The product alert grids list subscribed customers' names and emails
+        foreach (['alertsPriceGrid', 'alertsStockGrid'] as $action) {
+            yield "product $action denied to products" => [$product, $action, ['id' => '5'], $products, false];
+            yield "product $action allowed with customers" => [$product, $action, ['id' => '5'], [...$products, 'customer/manage'], true];
+            yield "product $action denied to customers without products" => [$product, $action, ['id' => '5'], ['customer/manage'], false];
+            yield "product $action denied to customer groups" => [$product, $action, ['id' => '5'], [...$products, 'customer/group'], false];
+        }
+
         foreach (['related', 'upsell', 'crosssell', 'super_group'] as $block) {
             yield "product gridOnly $block allowed with products" => [$product, 'gridOnly', ['gridOnlyBlock' => $block], $products, true];
         }

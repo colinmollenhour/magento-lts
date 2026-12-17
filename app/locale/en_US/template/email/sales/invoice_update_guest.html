@@ -6,7 +6,7 @@
 "htmlescape var=$billing.getName()":"Guest Customer Name",
 "var order.increment_id":"Order Id",
 "var order.getStatusLabel()":"Order Status",
-"var comment":"Invoice Comment",
+"htmlescape var=$comment allowed_tags=b,br,strong,i,u":"Invoice Comment",
 "var store.getFrontendName()":"Store Name"}
 @-->
 <!--@styles
@@ -26,7 +26,7 @@
                         {{if comment}}
                         <table cellspacing="0" cellpadding="0" class="message-container">
                             <tr>
-                                <td>{{var comment}}</td>
+                                <td>{{htmlescape var=$comment allowed_tags=b,br,strong,i,u}}</td>
                             </tr>
                         </table>
                         {{/if}}

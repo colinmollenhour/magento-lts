@@ -440,6 +440,7 @@ class Mage_Persistent_Model_Observer
             $quote->getPaymentsCollection()->walk('delete');
             $quote->getAddressesCollection()->walk('delete');
             $this->_setQuotePersistent = false;
+            $this->_clearQuoteCustomerData($quote);
             $quote
                 ->setIsActive(true)
                 ->setCustomerId(null)
@@ -457,6 +458,50 @@ class Mage_Persistent_Model_Observer
         }
 
         $this->_getPersistentHelper()->getSession()->removePersistentCookie();
+    }
+
+    /**
+     * Clear every customer field that Mage_Sales_Model_Quote::setCustomer() copies into the quote
+     *
+     * The fields are those of the customer_account fieldset's to_quote aspect, so the date of birth, gender, tax/VAT
+     * number and any field an extension adds there do not stay with a quote that is no longer the customer's.
+     */
+    protected function _clearQuoteCustomerData(Mage_Sales_Model_Quote $quote): void
+    {
+        $fields = Mage::getConfig()?->getFieldset('customer_account');
+        if ($fields === null) {
+            return;
+        }
+
+        foreach ($fields as $code => $node) {
+            $targetCode = (string) $node->to_quote;
+            if ($targetCode === '') {
+                continue;
+            }
+
+            $quote->setDataUsingMethod($targetCode === '*' ? $code : $targetCode, null);
+        }
+    }
+
+    /**
+     * Turn off billing agreement payment methods while a persistent shopping cart visitor is not logged in
+     *
+     * These methods offer the billing agreements of the quote's customer. The quote of such a visitor belongs to the
+     * customer that the persistent shopping cart remembers, who has not logged in.
+     *
+     * @param Varien_Event_Observer $observer
+     */
+    public function disableBillingAgreementMethods($observer): void
+    {
+        $method = $observer->getEvent()->getMethodInstance();
+        if (!$method instanceof Mage_Sales_Model_Payment_Method_Billing_AgreementAbstract || !$this->_isLoggedOut()) {
+            return;
+        }
+
+        $result = $observer->getEvent()->getResult();
+        if ($result instanceof stdClass) {
+            $result->isAvailable = false;
+        }
     }
 
     /**

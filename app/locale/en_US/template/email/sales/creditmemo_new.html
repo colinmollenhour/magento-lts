@@ -13,7 +13,7 @@
 "var order.shipping_address.format('html')":"Shipping Address",
 "var order.shipping_description":"Shipping Description",
 "layout handle=\"sales_email_order_creditmemo_items\" creditmemo=$creditmemo order=$order":"Credit Memo Items Grid",
-"var comment":"Credit Memo Comment"}
+"htmlescape var=$comment allowed_tags=b,br,strong,i,u":"Credit Memo Comment"}
 @-->
 <!--@styles
 @-->
@@ -60,7 +60,7 @@
             {{if comment}}
             <table cellspacing="0" cellpadding="0" class="message-container">
                 <tr>
-                    <td>{{var comment}}</td>
+                    <td>{{htmlescape var=$comment allowed_tags=b,br,strong,i,u}}</td>
                 </tr>
             </table>
             {{/if}}
