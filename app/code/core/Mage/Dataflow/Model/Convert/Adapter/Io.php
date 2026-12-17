@@ -86,6 +86,9 @@ class Mage_Dataflow_Model_Convert_Adapter_Io extends Mage_Dataflow_Model_Convert
      * absolute name, URL scheme or stream wrapper, drive letter, NUL byte, or ".", ".."
      * or empty segment (GHSA-gc76-8qvx-h92g). Subdirectories are allowed.
      *
+     * The admin lists and links these file names, so control characters and the HTML
+     * special characters <, >, " and ' are refused too (GHSA-wxmj-wx8w-gmwx).
+     *
      * @throws Mage_Core_Exception
      */
     public static function validateLocalFileName(string $filename): void
@@ -99,10 +102,18 @@ class Mage_Dataflow_Model_Convert_Adapter_Io extends Mage_Dataflow_Model_Convert
             }
         }
 
+        $displayName = Mage::helper('core')->escapeHtml((string) preg_replace('#[\x00-\x1F\x7F]#', '', $filename));
         if (!$isValid) {
             Mage::throwException(Mage::helper('dataflow')->__(
                 'File name "%s" must be a relative name below the configured path.',
-                Mage::helper('core')->escapeHtml(str_replace(chr(0), '', $filename)),
+                $displayName,
+            ));
+        }
+
+        if (preg_match('#[\x00-\x1F\x7F<>"\']#', $filename) === 1) {
+            Mage::throwException(Mage::helper('dataflow')->__(
+                'File name "%s" must not contain control characters, angle brackets or quotes.',
+                $displayName,
             ));
         }
     }

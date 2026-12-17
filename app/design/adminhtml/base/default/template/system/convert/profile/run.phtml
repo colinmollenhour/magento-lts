@@ -24,7 +24,7 @@ function runProfile(popup)
             $('file_list').show();
             return false;
         }
-        url += 'files/' + file + '/';
+        url += 'files/' + encodeURIComponent(file) + '/';
     }
 
     if (!popup) {
@@ -62,7 +62,7 @@ function getTransferType()
         <option value="">Select a file</option>
         <?php if ($files = $this->getImportedFiles()): ?>
             <?php foreach ($files as $file): ?>
-                <option value=<?php echo $file ?>><?php echo $file ?></option>
+                <option value="<?php echo $this->escapeHtml($file) ?>"><?php echo $this->escapeHtml($file) ?></option>
             <?php endforeach ?>
         <?php endif ?>
     </select>
